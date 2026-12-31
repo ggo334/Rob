@@ -237,6 +237,18 @@ function surfaceY(x, z) {
 /* ================= Pemain ================= */
 const G = { running: false, dead: false, score: 0, kills: 0, items: 0, questDone: false, t: 0 };
 let selBlock = 'stone'; /* balok aktif dari hotbar untuk tombol ＋ */
+let selWeapon = 'pick_steel'; /* senjata/alat aktif dari hotbar */
+let meleeCd = 0, arrowCd = 0;
+const WEAPONS = {
+  pick_steel:   { kind: 'tool',  dmg: 0,  label: 'Beliung Baja' },
+  sword_wood:   { kind: 'sword', dmg: 9,  label: 'Pedang Kayu' },
+  sword_stone:  { kind: 'sword', dmg: 14, label: 'Pedang Batu' },
+  sword_bronze: { kind: 'sword', dmg: 20, label: 'Pedang Perunggu' },
+  sword_steel:  { kind: 'sword', dmg: 27, label: 'Pedang Baja' },
+  sword_mese:   { kind: 'sword', dmg: 36, label: 'Pedang Mese' },
+  sword_diamond:{ kind: 'sword', dmg: 46, label: 'Pedang Berlian' },
+  bow:          { kind: 'bow',   dmg: 18, label: 'Busur Panah' }
+};
 const player = {
   pos: new THREE.Vector3(0, 0, 0),
   vel: new THREE.Vector3(),
@@ -337,7 +349,7 @@ canvas.addEventListener('pointermove', e => {
 function endLook(e) {
   if (!look.active || e.pointerId !== look.id) return;
   look.active = false;
-  if (!look.moved && e.pointerType === 'mouse') breakBlock();
+  if (!look.moved && e.pointerType === 'mouse') fireAction();
 }
 canvas.addEventListener('pointerup', endLook);
 canvas.addEventListener('pointercancel', () => { look.active = false; });
@@ -351,7 +363,7 @@ function hold(id, down, up) {
     el.addEventListener(ev, () => { el.classList.remove('on'); up && up(); }));
 }
 hold('tb-jump', doDash);
-hold('tb-fire', breakBlock);
+hold('tb-fire', fireAction);
 hold('tb-place', placeBlock);
 hold('tb-sprint', () => player.sprint = true, () => player.sprint = false);
 
@@ -424,6 +436,52 @@ function placeBlock() {
   sfx('place');
 }
 
+/* ================= Senjata ================= */
+function fireAction() {
+  if (!G.running || G.dead) return;
+  const w = WEAPONS[selWeapon];
+  if (w && w.kind === 'sword') meleeAttack(w.dmg);
+  else if (w && w.kind === 'bow') shootArrow();
+  else breakBlock();
+}
+function meleeAttack(dmg) {
+  if (meleeCd > 0) return;
+  meleeCd = 0.35;
+  sfx('wood');
+  let best = null, bd = 4.6;
+  enemies.forEach(en => {
+    if (en.dead) return;
+    const d = en.obj.position.distanceTo(player.pos);
+    if (d < bd) { bd = d; best = en; }
+  });
+  if (best) {
+    damageEnemy(best, dmg);
+    const dir = best.obj.position.clone().sub(player.pos).setY(0).normalize();
+    best.obj.position.addScaledVector(dir, 0.7);
+  } else {
+    breakBlock(); /* tidak ada mob: pakai sebagai beliung */
+  }
+}
+let arrows = [];
+function shootArrow() {
+  if (arrowCd > 0) return;
+  arrowCd = 0.55;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const s = makeSprite('15_arrow_up', 0.55, 0xdddddd);
+  s.position.copy(camera.position).addScaledVector(dir, 0.6);
+  scene.add(s);
+  arrows.push({ obj: s, vel: dir.clone().multiplyScalar(17), life: 2.4 });
+  sfx('stone');
+}
+function eatFood(it) {
+  if (!G.running) return;
+  if (player.hp >= player.maxhp) { toast('HP sudah penuh'); return; }
+  player.hp = Math.min(player.maxhp, player.hp + 20);
+  toast(it.label + ' dimakan (+20 HP)');
+  sfx('pickup');
+}
+
 /* ================= Mob & barang ================= */
 let enemies = [], pickups = [], floaters = [];
 function makeSprite(texName, scale, fallbackHex) {
@@ -434,14 +492,19 @@ function makeSprite(texName, scale, fallbackHex) {
   return s;
 }
 function spawnEntities() {
-  const eTex = [['lu_mese_crystal', 'Kristal Mese', 0x66e0c8], ['lu_coal', 'Golem Bara', 0x4a4a4a], ['lu_iron', 'Golem Besi', 0xb08a6a]];
-  for (let i = 0; i < 10; i++) {
-    const [tn, label, col] = eTex[i % eTex.length];
-    const s = makeSprite(tn, 1.1, col);
-    const x = (hash(i, 11) - 0.5) * 30, z = (hash(i, 12) - 0.5) * 30;
+  const eTex = [
+    ['lu_coal', 'Golem Bara', 0x4a4a4a, 20, 1.35, 1.00],
+    ['lu_iron', 'Golem Besi', 0xb08a6a, 32, 1.05, 1.15],
+    ['lu_mese_crystal', 'Penjaga Mese', 0x66e0c8, 48, 0.85, 1.30],
+    ['lu_diamond', 'Hantu Berlian', 0x7fd8e8, 60, 1.25, 1.25]
+  ];
+  for (let i = 0; i < 12; i++) {
+    const [tn, label, col, hp, sp, sc] = eTex[i % eTex.length];
+    const s = makeSprite(tn, sc, col);
+    const x = (hash(i, 11) - 0.5) * 32, z = (hash(i, 12) - 0.5) * 32;
     s.position.set(x, surfaceY(x, z) + 0.7, z);
     scene.add(s);
-    enemies.push({ obj: s, hp: 30, speed: 1.1 + hash(i, 13), hit: 0, dead: false, name: label });
+    enemies.push({ obj: s, hp, speed: sp + hash(i, 13) * 0.25, hit: 0, dead: false, name: label });
   }
   const pTex = [
     ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
@@ -479,6 +542,8 @@ function update(dt) {
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.healCd = Math.max(0, player.healCd - dt);
   player.shockCd = Math.max(0, player.shockCd - dt);
+  meleeCd = Math.max(0, meleeCd - dt);
+  arrowCd = Math.max(0, arrowCd - dt);
 
   /* Arah gerak relatif yaw kamera (W = maju menghadap kamera) */
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -554,6 +619,17 @@ function update(dt) {
   });
   pickups = pickups.filter(p => !p.taken);
 
+  /* Panah busur */
+  arrows.forEach(a => {
+    a.vel.y -= 6 * dt;
+    a.obj.position.addScaledVector(a.vel, dt);
+    a.life -= dt;
+    const hit = enemies.find(en => !en.dead && en.obj.position.distanceTo(a.obj.position) < 1.25);
+    if (hit) { damageEnemy(hit, WEAPONS.bow.dmg); scene.remove(a.obj); a.life = 0; }
+    if (a.life <= 0) scene.remove(a.obj);
+  });
+  arrows = arrows.filter(a => a.life > 0);
+
   /* Floating text ke atas (visual di HUD) */
   floaters.forEach(f => f.t -= dt);
   floaters = floaters.filter(f => f.t > 0);
@@ -601,15 +677,15 @@ function updateQuest() {
 (function buildHotbar() {
   const bar = $('hotbar');
   const items = [
-    { f: 'lu_pick_steel', e: 'png', label: 'Beliung baja', block: null },
-    { f: 'lu_planks', e: 'png', label: 'Balok kayu', block: 'wood' },
-    { f: 'lu_leaves', e: 'png', label: 'Daun', block: 'leaves' },
-    { f: 'lu_sand', e: 'png', label: 'Pasir', block: 'sand' },
-    { f: 'lu_brick', e: 'png', label: 'Batu bata', block: 'brick' },
-    { f: 'lu_mese', e: 'png', label: 'Blok mese', block: 'mese' },
-    { f: 'lu_trunk', e: 'png', label: 'Batang kayu', block: 'wood' },
-    { f: 'lu_stick', e: 'png', label: 'Tongkat', block: null },
-    { f: 'lu_apple', e: 'png', label: 'Apel', block: null }
+    { f: 'lu_pick_steel', e: 'png', label: 'Beliung Baja', kind: 'tool', weapon: 'pick_steel' },
+    { f: 'lu_sword_wood', e: 'png', label: 'Pedang Kayu', kind: 'weapon', weapon: 'sword_wood' },
+    { f: 'lu_sword_stone', e: 'png', label: 'Pedang Batu', kind: 'weapon', weapon: 'sword_stone' },
+    { f: 'lu_sword_bronze', e: 'png', label: 'Pedang Perunggu', kind: 'weapon', weapon: 'sword_bronze' },
+    { f: 'lu_sword_steel', e: 'png', label: 'Pedang Baja', kind: 'weapon', weapon: 'sword_steel' },
+    { f: 'lu_sword_mese', e: 'png', label: 'Pedang Mese', kind: 'weapon', weapon: 'sword_mese' },
+    { f: '15_arrow_up', e: 'jpg', label: 'Busur Panah', kind: 'weapon', weapon: 'bow' },
+    { f: 'lu_apple', e: 'png', label: 'Apel (+20 HP)', kind: 'food' },
+    { f: 'lu_planks', e: 'png', label: 'Balok Kayu (＋)', kind: 'block', block: 'wood' }
   ];
   items.forEach((it, i) => {
     const slot = document.createElement('div');
@@ -621,9 +697,12 @@ function updateQuest() {
     slot.addEventListener('click', () => {
       bar.querySelectorAll('.slot').forEach(s => s.classList.remove('sel'));
       slot.classList.add('sel');
-      selBlock = it.block || 'stone';
+      let extra = '';
+      if (it.kind === 'weapon' || it.kind === 'tool') { selWeapon = it.weapon; extra = ' · tekan 🔫 untuk pakai'; }
+      else if (it.kind === 'block') { selBlock = it.block; extra = ' · tekan ＋ untuk pasang'; }
+      else if (it.kind === 'food') { eatFood(it); }
       const lab = $('slot-label');
-      lab.textContent = it.label + (it.block ? ' · siap dipasang (＋)' : '');
+      lab.textContent = it.label + extra;
       lab.classList.add('show');
       setTimeout(() => lab.classList.remove('show'), 900);
     });
@@ -744,7 +823,11 @@ function toggleInv() {
   show('inv-screen', open);
   if (open) {
     $('inv-grid').innerHTML = '';
-    const pTex = [['lu_apple', 'Apel'], ['lu_coal', 'Bata Bara'], ['lu_diamond', 'Berlian'], ['lu_stick', 'Tongkat']];
+    const pTex = [
+      ['lu_apple', 'Apel'], ['lu_coal', 'Bara'], ['lu_iron', 'Besi'],
+      ['lu_bronze', 'Perunggu'], ['lu_diamond', 'Berlian'], ['lu_mese_crystal', 'Mese'],
+      ['lu_sword_steel', 'Pedang Baja'], ['lu_pick_steel', 'Beliung']
+    ];
     pTex.forEach(d => {
       const el = document.createElement('div'); el.className = 'ig';
       const img = document.createElement('img'); img.src = 'textures/' + d[0] + '.png';

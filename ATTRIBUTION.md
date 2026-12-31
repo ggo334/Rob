@@ -51,6 +51,23 @@ Game **ROB · Realm of Blocks** memakai media (tekstur & suara) dari game open-s
 | lu_clay.png | default_clay_lump.png |
 | lu_bronze.png | default_bronze_ingot.png |
 
+### Senjata & alat (`lu_sword_*.png`, `lu_pick_*.png`)
+
+| File ROB | Sumber |
+|---|---|
+| lu_sword_wood.png | default_tool_woodsword.png |
+| lu_sword_stone.png | default_tool_stonesword.png |
+| lu_sword_bronze.png | default_tool_bronzesword.png |
+| lu_sword_steel.png | default_tool_steelsword.png |
+| lu_sword_mese.png | default_tool_mesesword.png |
+| lu_sword_diamond.png | default_tool_diamondsword.png |
+| lu_pick_wood.png | default_tool_woodpick.png |
+| lu_pick_stone.png | default_tool_stonepick.png |
+| lu_pick_bronze.png | default_tool_bronzepick.png |
+| lu_pick_steel.png | default_tool_steelpick.png |
+| lu_pick_mese.png | default_tool_mesepick.png |
+| lu_pick_diamond.png | default_tool_diamondpick.png |
+
 ### Efek suara (`app/src/main/assets/web/sounds/`)
 
 | File ROB | Sumber (`mods/default/sounds/`) | Pemakaian |
