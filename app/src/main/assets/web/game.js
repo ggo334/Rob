@@ -51,8 +51,18 @@ function dbg(msg) {
   dbgBox.style.display = 'block';
   dbgBox.textContent += msg + '\n';
 }
-window.addEventListener('error', e => dbg('JS: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')));
-window.addEventListener('unhandledrejection', e => dbg('Promise: ' + (e.reason && e.reason.message || e.reason)));
+window.addEventListener('error', e => {
+  const msg = e.message || '';
+  /* Android WebView menutup detail error lintas-file dengan pesan kosong "Script error." — abaikan yang tanpa lokasi */
+  if (msg === 'Script error.' && !e.filename && !(e.error && e.error.stack)) return;
+  const st = e.error && e.error.stack ? ' | ' + String(e.error.stack).split('\n').slice(0, 2).join(' ') : '';
+  dbg('JS: ' + msg + ' @ ' + (e.filename || '') + ':' + (e.lineno || '') + st);
+});
+window.addEventListener('unhandledrejection', e => {
+  const m = e.reason && e.reason.message ? e.reason.message : String(e.reason || '');
+  if (!m || m === 'Script error.') return;
+  dbg('Promise: ' + m);
+});
 
 /* ================= Three.js ================= */
 let renderer, scene, camera, raycaster;
@@ -587,6 +597,7 @@ function updateQuest() {
 
 /* ================= Facecam + rekam ================= */
 const fc = { open: false, stream: null, recording: false, rec: null, chunks: [], mirror: false, big: false };
+const FC_POS_KEY = 'rob_fc_pos';
 const fcEl = $('facecam'), fcVideo = $('fc-video'), fcBadge = $('fc-rec-badge');
 
 async function toggleFacecam() {
@@ -600,7 +611,12 @@ async function toggleFacecam() {
     });
     fc.stream = stream; fc.open = true;
     fcVideo.srcObject = stream;
+    if (fcVideo.play) fcVideo.play().catch(() => {});
     fcEl.classList.remove('hidden');
+    try {
+      const p = JSON.parse(localStorage.getItem(FC_POS_KEY) || 'null');
+      if (p && p.l) { fcEl.style.right = 'auto'; fcEl.style.bottom = 'auto'; fcEl.style.left = p.l; fcEl.style.top = p.t; }
+    } catch (err) {}
     $('btn-facecam').classList.add('on');
     toast('Facecam aktif — geser, ⇄ mirror, dobel-klik ubah ukuran');
   } catch (err) {
@@ -617,9 +633,10 @@ function stopCam() {
 let drag = null;
 fcEl.addEventListener('pointerdown', e => {
   if (e.target.id === 'fc-mirror') return;
+  e.preventDefault();
   drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: fcEl.offsetLeft, oy: fcEl.offsetTop };
   fcEl.classList.add('dragging');
-  fcEl.setPointerCapture(e.pointerId);
+  try { fcEl.setPointerCapture(e.pointerId); } catch (err) {}
 });
 fcEl.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
@@ -627,7 +644,12 @@ fcEl.addEventListener('pointermove', e => {
   fcEl.style.left = Math.max(4, drag.ox + e.clientX - drag.sx) + 'px';
   fcEl.style.top = Math.max(4, drag.oy + e.clientY - drag.sy) + 'px';
 });
-['pointerup', 'pointercancel'].forEach(ev => fcEl.addEventListener(ev, () => { drag = null; fcEl.classList.remove('dragging'); }));
+['pointerup', 'pointercancel'].forEach(ev => fcEl.addEventListener(ev, () => {
+  if (drag && fcEl.style.left) {
+    try { localStorage.setItem(FC_POS_KEY, JSON.stringify({ l: fcEl.style.left, t: fcEl.style.top })); } catch (err) {}
+  }
+  drag = null; fcEl.classList.remove('dragging');
+}));
 fcEl.addEventListener('dblclick', () => { fc.big = !fc.big; fcEl.classList.toggle('big', fc.big); });
 $('fc-mirror').addEventListener('click', e => { e.stopPropagation(); fc.mirror = !fc.mirror; fcEl.classList.toggle('mirror', fc.mirror); });
 
