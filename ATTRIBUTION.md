@@ -1,64 +1,78 @@
 # Atribusi Aset (Wajib Dibaca)
 
-Game **ROB · Realm of Blocks** memakai tekstur dan efek suara dari game open-source
-**Minetest Game (kini: Luanti Game)** — <https://github.com/luanti-org/minetest_game>.
+Game **ROB · Realm of Blocks** memakai media (tekstur & suara) dari game open-source
+**Minetest Game (kini: Luanti Game)** — <https://github.com/luanti-org/minetest_game>
+(branch `master`, mod `default`).
 
-## Lisensi
+## Lisensi media (tekstur .png & suara .ogg)
 
-- **Media (tekstur .png & suara .ogg):** CC BY-SA 3.0 Unported
-  (<http://creativecommons.org/licenses/by-sa/3.0/>)
-- **Kode game asal:** LGPL 2.1
-- Copyright media: (C) 2010–2012 celeron55, Perttu Ahola `<celeron55@gmail.com>`,
-  serta penulis lain di setiap mod (lihat `README.txt` di folder mod masing-masing).
+- **Lisensi:** Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+  <http://creativecommons.org/licenses/by-sa/3.0/>
+- **Hak cipta media:** (C) 2010–2012 celeron55, Perttu Ahola `<celeron55@gmail.com>`,
+  serta kontributor lain (lihat `README.txt` di tiap mod pada repositori sumber).
+- **Kode sumber game asal:** LGPL 2.1 — tidak ada kode Lua/C++ yang disalin;
+  yang dipakai hanya file media `.png` dan `.ogg`.
 
-## Jumlah aset yang dipakai
+## Daftar file Luanti yang dipakai
 
-- Tekstur: **447 file** (`assets/tex/`)
-- Suara: **108 file** (`assets/sfx/`)
+### Tekstur blok (`app/src/main/assets/web/textures/lu_*.png`)
 
-| Mod | Tekstur | Suara |
+| File ROB | Sumber (`mods/default/textures/`) |
+|---|---|
+| lu_grass_side.png | default_grass_side.png |
+| lu_dirt.png | default_dirt.png |
+| lu_stone.png | default_stone.png |
+| lu_cobble.png | default_cobble.png |
+| lu_sand.png | default_desert_sand.png |
+| lu_sandstone.png | default_sandstone_block.png |
+| lu_planks.png | default_wood.png |
+| lu_trunk.png | default_tree.png |
+| lu_leaves.png | default_leaves.png |
+| lu_brick.png | default_brick.png |
+| lu_mese.png | default_mese_block.png |
+| lu_coalblock.png | default_coal_block.png |
+| lu_steelblock.png | default_steel_block.png |
+| lu_obsidian.png | default_obsidian.png |
+| lu_snow.png | default_snow.png |
+| lu_desertstone.png | default_desert_stone.png |
+
+### Tekstur barang (`lu_*.png`)
+
+| File ROB | Sumber |
+|---|---|
+| lu_pick_steel.png | default_tool_steelpick.png |
+| lu_sword_stone.png | default_tool_stonesword.png |
+| lu_apple.png | default_apple.png |
+| lu_coal.png | default_coal_lump.png |
+| lu_iron.png | default_iron_lump.png |
+| lu_diamond.png | default_diamond.png |
+| lu_mese_crystal.png | default_mese_crystal_fragment.png |
+| lu_stick.png | default_stick.png |
+| lu_clay.png | default_clay_lump.png |
+| lu_bronze.png | default_bronze_ingot.png |
+
+### Efek suara (`app/src/main/assets/web/sounds/`)
+
+| File ROB | Sumber (`mods/default/sounds/`) | Pemakaian |
 |---|---|---|
-| `beds` | 15 | 0 |
-| `binoculars` | 1 | 0 |
-| `boats` | 2 | 0 |
-| `bones` | 5 | 0 |
-| `bucket` | 4 | 0 |
-| `butterflies` | 6 | 0 |
-| `carts` | 16 | 3 |
-| `creative` | 5 | 0 |
-| `default` | 241 | 77 |
-| `doors` | 13 | 8 |
-| `dye` | 15 | 0 |
-| `env_sounds` | 0 | 6 |
-| `farming` | 37 | 0 |
-| `fire` | 3 | 9 |
-| `fireflies` | 5 | 0 |
-| `flowers` | 12 | 0 |
-| `keys` | 2 | 0 |
-| `map` | 1 | 0 |
-| `mtg_craftguide` | 6 | 0 |
-| `player_api` | 2 | 0 |
-| `screwdriver` | 1 | 0 |
-| `sfinv` | 1 | 0 |
-| `stairs` | 6 | 0 |
-| `tnt` | 18 | 3 |
-| `vessels` | 7 | 0 |
-| `wool` | 15 | 0 |
-| `xpanes` | 8 | 2 |
+| s_grass.ogg | default_dig_crumbly.ogg | menambang rumput/tanah |
+| s_stone.ogg | default_dig_cracky.1.ogg | menambang batu |
+| s_wood.ogg | default_dig_choppy.1.ogg | menambang kayu |
+| s_leaves.ogg | default_dig_snappy.ogg | menambang daun |
+| s_place.ogg | default_place_node.1.ogg | memasang balok |
+| s_pickup.ogg | default_dug_node.1.ogg | mengambil barang |
+| s_hurt.ogg | player_damage.ogg | pemain terluka |
 
-## Konsekuensi CC BY-SA 3.0
+## Aset lain
 
-Karena media berlisensi CC BY-SA 3.0:
+- 20 file `.jpg` piksel kiriman pengguna (`textures/00_*` … `19_*`) dipakai pada
+  sprite mob dan beberapa ikon cadangan; tidak ada lisensi eksplisit yang menyertai
+  unggahan. Ganti dengan aset berlisensi bebas jika aplikasi didistribusikan ulang.
+- Kode game (JavaScript `game.js`, Java `MainActivity.java`, Gradle) adalah karya
+  baru; tidak terikat CC BY-SA.
 
-1. **Nama pencipta harus dicantumkan** (sudah dilakukan di file ini dan di layar kredit dalam game).
-2. **Berbagi serupa (ShareAlike):** bila kamu mendistribusikan versi modifikasi dari
-   tekstur/suara tersebut, karya turunan itu wajib memakai lisensi yang sama (CC BY-SA 3.0).
-3. **Tidak ada tambahan pembatasan** (DRM/lisensi tertutup) khusus pada file media tersebut.
+## Kewajiban ShareAlike (CC BY-SA 3.0)
 
-Kode game (JavaScript di `src/`) adalah karya baru dan tidak wajib CC BY-SA;
-hanya file media di `assets/tex` dan `assets/sfx` yang mengikuti aturan di atas.
-
-## Bila ingin menghapus aset
-
-Hapus folder `assets/tex` dan `assets/sfx`, lalu ganti pemetaan nama tekstur di
-`src/blocks.js` (konstanta `DEF`) dengan asetmu sendiri.
+1. Atribusi tetap dicantumkan (file ini dan layar kredit dalam game).
+2. Modifikasi ulang atas media Luanti wajib dirilis dengan lisensi yang sama (CC BY-SA 3.0).
+3. Jangan menambahkan DRM atau batasan lisensi tertutup pada file media tersebut.

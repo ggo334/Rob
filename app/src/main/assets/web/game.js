@@ -26,6 +26,15 @@ function beep(freq, dur, type, vol) {
     o.stop(AC.currentTime + dur);
   } catch (e) {}
 }
+/* Efek suara paket Luanti (CC BY-SA 3.0) */
+const SFX = {};
+function sfx(name) {
+  try {
+    let a = SFX[name];
+    if (!a) { a = SFX[name] = new Audio('sounds/' + name + '.ogg'); a.volume = 0.45; }
+    a.currentTime = 0; a.play().catch(() => {});
+  } catch (e) {}
+}
 function toast(msg) {
   const box = $('toasts');
   const el = document.createElement('div');
@@ -147,8 +156,8 @@ function groundH(x, z) {
 }
 const key = (x, z) => x + ',' + z;
 
-function makePool(name, texName, fallbackHex, cap) {
-  const mat = new THREE.MeshLambertMaterial({ color: fallbackHex });
+function makePool(name, texName, fallbackHex, cap, opts) {
+  const mat = new THREE.MeshLambertMaterial(Object.assign({ color: fallbackHex }, opts || {}));
   loadTex(texName, t => { mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; });
   const mesh = new THREE.InstancedMesh(boxGeo, mat, cap);
   mesh.frustumCulled = false;
@@ -186,9 +195,15 @@ function hideBlock(pool, id) {
 }
 
 function buildTerrain() {
-  makePool('top', '07_slime', 0x57a83c, 1800);
-  makePool('dirt', '03_dark_planks', 0x8a5a33, 5000);
-  makePool('stone', '11_cobweb', 0x9099a4, 14000);
+  makePool('top', 'lu_grass_side', 0x57a83c, 1800, { alphaTest: 0.68 });
+  makePool('dirt', 'lu_dirt', 0x8a5a33, 5000);
+  makePool('stone', 'lu_stone', 0x9099a4, 14000);
+  /* balok yang bisa dipasang pemain (aset Luanti) */
+  makePool('wood', 'lu_planks', 0xa8763a, 500);
+  makePool('leaves', 'lu_leaves', 0x4f9e46, 600, { alphaTest: 0.68 });
+  makePool('sand', 'lu_sand', 0xd8c27a, 400);
+  makePool('brick', 'lu_brick', 0xb0553f, 400);
+  makePool('mese', 'lu_mese', 0x8fd8d0, 250);
   for (let z = -HALF; z < HALF; z++) {
     for (let x = -HALF; x < HALF; x++) {
       const h = groundH(x, z);
@@ -204,13 +219,13 @@ function buildTerrain() {
     const x = Math.floor(hash(i, 1) * (CS - 8)) - HALF + 4;
     const z = Math.floor(hash(i, 2) * (CS - 8)) - HALF + 4;
     const h = colH.get(key(x, z));
-    showBlock(pools.dirt, x, h, z);
-    showBlock(pools.dirt, x, h + 1, z);
-    showBlock(pools.top, x, h + 2, z);
-    showBlock(pools.top, x + 1, h + 2, z);
-    showBlock(pools.top, x - 1, h + 2, z);
-    showBlock(pools.top, x, h + 2, z + 1);
-    showBlock(pools.top, x, h + 2, z - 1);
+    showBlock(pools.wood, x, h, z);
+    showBlock(pools.wood, x, h + 1, z);
+    showBlock(pools.leaves, x, h + 2, z);
+    showBlock(pools.leaves, x + 1, h + 2, z);
+    showBlock(pools.leaves, x - 1, h + 2, z);
+    showBlock(pools.leaves, x, h + 2, z + 1);
+    showBlock(pools.leaves, x, h + 2, z - 1);
   }
 }
 function surfaceY(x, z) {
@@ -221,6 +236,7 @@ function surfaceY(x, z) {
 
 /* ================= Pemain ================= */
 const G = { running: false, dead: false, score: 0, kills: 0, items: 0, questDone: false, t: 0 };
+let selBlock = 'stone'; /* balok aktif dari hotbar untuk tombol ＋ */
 const player = {
   pos: new THREE.Vector3(0, 0, 0),
   vel: new THREE.Vector3(),
@@ -368,13 +384,12 @@ function doShock() {
 /* Raycast blok tengah layar */
 function castBlock() {
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const meshes = [pools.top.mesh, pools.dirt.mesh, pools.stone.mesh];
+  const meshes = Object.values(pools).map(p => p.mesh);
   const hits = raycaster.intersectObjects(meshes, false);
   return hits.length ? hits[0] : null;
 }
 function poolOf(mesh) {
-  if (mesh === pools.top.mesh) return pools.top;
-  if (mesh === pools.dirt.mesh) return pools.dirt;
+  for (const k in pools) if (pools[k].mesh === mesh) return pools[k];
   return pools.stone;
 }
 function breakBlock() {
@@ -386,7 +401,10 @@ function breakBlock() {
   if (!rec || !rec.used) return;
   hideBlock(pool, hit.instanceId);
   if (rec.y === (colH.get(key(rec.x, rec.z)) | 0) - 1) colH.set(key(rec.x, rec.z), Math.max(1, (colH.get(key(rec.x, rec.z)) | 0) - 1));
-  beep(240, 0.07, 'square', 0.05);
+  if (pool === pools.leaves) sfx('leaves');
+  else if (pool === pools.wood) sfx('wood');
+  else if (pool === pools.top || pool === pools.dirt) sfx('grass');
+  else sfx('stone');
   floatText(rec.x, rec.y + 1, rec.z, '−1');
 }
 function placeBlock() {
@@ -400,8 +418,10 @@ function placeBlock() {
   /* jangan tempatkan di dalam tubuh pemain */
   const dx = x - player.pos.x, dz = z - player.pos.z;
   if (Math.abs(dx) < 0.9 && Math.abs(dz) < 0.9 && y >= player.pos.y - 1 && y <= player.pos.y + 2) return;
-  showBlock(pools.stone, x, y, z);
-  beep(330, 0.06, 'square', 0.05);
+  const pool = pools[selBlock] || pools.stone;
+  const id = showBlock(pool, x, y, z);
+  if (id < 0) { toast('Persediaan balok penuh di dunia ini'); return; }
+  sfx('place');
 }
 
 /* ================= Mob & barang ================= */
@@ -414,16 +434,21 @@ function makeSprite(texName, scale, fallbackHex) {
   return s;
 }
 function spawnEntities() {
-  const eTex = [['01_red_item', 0xd84a3a], ['14_fire', 0xff8a2a], ['07_slime', 0x57c04a]];
+  const eTex = [['lu_mese_crystal', 'Kristal Mese', 0x66e0c8], ['lu_coal', 'Golem Bara', 0x4a4a4a], ['lu_iron', 'Golem Besi', 0xb08a6a]];
   for (let i = 0; i < 10; i++) {
-    const [tn, col] = eTex[i % eTex.length];
-    const s = makeSprite(tn, 1.3, col);
+    const [tn, label, col] = eTex[i % eTex.length];
+    const s = makeSprite(tn, 1.1, col);
     const x = (hash(i, 11) - 0.5) * 30, z = (hash(i, 12) - 0.5) * 30;
     s.position.set(x, surfaceY(x, z) + 0.7, z);
     scene.add(s);
-    enemies.push({ obj: s, hp: 30, speed: 1.1 + hash(i, 13), hit: 0, dead: false, name: 'Mob' });
+    enemies.push({ obj: s, hp: 30, speed: 1.1 + hash(i, 13), hit: 0, dead: false, name: label });
   }
-  const pTex = [['16_mushroom', 'Jamur', 0xd84a4a], ['00_bone', 'Tulang', 0xe8e4d8], ['19_pickaxe', 'Beliung', 0x4aa3a0], ['08_stick', 'Tongkat', 0xa8763a], ['15_arrow_up', 'Panah', 0x4a90e0], ['09_tnt', 'TNT', 0xd83a3a]];
+  const pTex = [
+    ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
+    ['lu_iron', 'Bijih Besi', 0xb08a6a], ['lu_diamond', 'Berlian', 0x7fd8e8],
+    ['lu_mese_crystal', 'Kristal Mese', 0x66e0c8], ['lu_stick', 'Tongkat', 0xa8763a],
+    ['lu_clay', 'Tanah Liat', 0xc88a7a], ['lu_bronze', 'Perunggu', 0xd09050]
+  ];
   for (let i = 0; i < 22; i++) {
     const [tn, label, col] = pTex[i % pTex.length];
     const s = makeSprite(tn, 0.8, col);
@@ -507,7 +532,7 @@ function update(dt) {
       player.hp -= 8; player.invuln = 1;
       $('vignette').classList.add('on');
       setTimeout(() => $('vignette').classList.remove('on'), 220);
-      beep(140, 0.15, 'sawtooth', 0.08);
+      sfx('hurt');
       floatText(player.pos.x, player.pos.y + 1.6, player.pos.z, '-8');
       if (player.hp <= 0) die();
     }
@@ -523,7 +548,7 @@ function update(dt) {
       p.taken = true; G.items++; G.score += 5;
       scene.remove(p.obj);
       toast(p.name + ' diambil (+5)');
-      beep(660, 0.09, 'sine', 0.06);
+      sfx('pickup');
       updateQuest();
     }
   });
@@ -575,19 +600,30 @@ function updateQuest() {
 
 (function buildHotbar() {
   const bar = $('hotbar');
-  const items = ['19_pickaxe', '09_tnt', '16_mushroom', '07_slime', '00_bone', '08_stick', '15_arrow_up', '01_red_item', '14_fire'];
-  items.forEach((t, i) => {
+  const items = [
+    { f: 'lu_pick_steel', e: 'png', label: 'Beliung baja', block: null },
+    { f: 'lu_planks', e: 'png', label: 'Balok kayu', block: 'wood' },
+    { f: 'lu_leaves', e: 'png', label: 'Daun', block: 'leaves' },
+    { f: 'lu_sand', e: 'png', label: 'Pasir', block: 'sand' },
+    { f: 'lu_brick', e: 'png', label: 'Batu bata', block: 'brick' },
+    { f: 'lu_mese', e: 'png', label: 'Blok mese', block: 'mese' },
+    { f: 'lu_trunk', e: 'png', label: 'Batang kayu', block: 'wood' },
+    { f: 'lu_stick', e: 'png', label: 'Tongkat', block: null },
+    { f: 'lu_apple', e: 'png', label: 'Apel', block: null }
+  ];
+  items.forEach((it, i) => {
     const slot = document.createElement('div');
     slot.className = 'slot' + (i === 0 ? ' sel' : '');
     const img = document.createElement('img');
-    img.src = 'textures/' + t + '.jpg'; img.alt = t;
+    img.src = 'textures/' + it.f + '.' + it.e; img.alt = it.label;
     const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
     slot.appendChild(img); slot.appendChild(n);
     slot.addEventListener('click', () => {
       bar.querySelectorAll('.slot').forEach(s => s.classList.remove('sel'));
       slot.classList.add('sel');
+      selBlock = it.block || 'stone';
       const lab = $('slot-label');
-      lab.textContent = t.replace(/_/g, ' ');
+      lab.textContent = it.label + (it.block ? ' · siap dipasang (＋)' : '');
       lab.classList.add('show');
       setTimeout(() => lab.classList.remove('show'), 900);
     });
@@ -708,10 +744,10 @@ function toggleInv() {
   show('inv-screen', open);
   if (open) {
     $('inv-grid').innerHTML = '';
-    const pTex = [['16_mushroom', 'Jamur'], ['00_bone', 'Tulang'], ['19_pickaxe', 'Beliung'], ['08_stick', 'Tongkat']];
+    const pTex = [['lu_apple', 'Apel'], ['lu_coal', 'Bata Bara'], ['lu_diamond', 'Berlian'], ['lu_stick', 'Tongkat']];
     pTex.forEach(d => {
       const el = document.createElement('div'); el.className = 'ig';
-      const img = document.createElement('img'); img.src = 'textures/' + d[0] + '.jpg';
+      const img = document.createElement('img'); img.src = 'textures/' + d[0] + '.png';
       const n = document.createElement('span'); n.className = 'n'; n.textContent = '×1';
       el.appendChild(img); el.appendChild(n);
       $('inv-grid').appendChild(el);
