@@ -51,6 +51,7 @@ const TEX_FILES = [
   '16_mushroom','17_bars_a','18_bars_b','19_pickaxe'
 ];
 const texLoader = new THREE.TextureLoader();
+texLoader.crossOrigin = ''; /* aset lokal file:///android_asset: tanpa header CORS */
 TEX_FILES.forEach(n => {
   const t = texLoader.load('textures/' + n + '.jpg', undefined, undefined, () => {});
   t.magFilter = THREE.NearestFilter;
@@ -59,7 +60,7 @@ TEX_FILES.forEach(n => {
 });
 
 function initThree() {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'medium-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x86b4e6);
