@@ -113,6 +113,7 @@ function initThree() {
   camera = new THREE.PerspectiveCamera(74, 1, 0.1, 240);
   camera.rotation.order = 'YXZ';
   raycaster = new THREE.Raycaster();
+  scene.add(camera);
 
   const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a6b3a, 1.25);
   scene.add(hemi);
@@ -122,6 +123,7 @@ function initThree() {
 
   buildTerrain();
   spawnEntities();
+  setupHand();
   onResize();
   window.addEventListener('resize', onResize);
 }
@@ -417,6 +419,7 @@ function breakBlock() {
   else if (pool === pools.wood) sfx('wood');
   else if (pool === pools.top || pool === pools.dirt) sfx('grass');
   else sfx('stone');
+  handSwing = 0.12;
   floatText(rec.x, rec.y + 1, rec.z, '−1');
 }
 function placeBlock() {
@@ -447,6 +450,7 @@ function fireAction() {
 function meleeAttack(dmg) {
   if (meleeCd > 0) return;
   meleeCd = 0.35;
+  handSwing = 0.18;
   sfx('wood');
   let best = null, bd = 4.6;
   enemies.forEach(en => {
@@ -491,20 +495,40 @@ function makeSprite(texName, scale, fallbackHex) {
   s.scale.set(scale, scale, 1);
   return s;
 }
+const ENEMY_TEX = [
+  ['lu_coal', 'Golem Bara', 0x4a4a4a, 20, 1.35, 1.00],
+  ['lu_iron', 'Golem Besi', 0xb08a6a, 32, 1.05, 1.15],
+  ['lu_mese_crystal', 'Penjaga Mese', 0x66e0c8, 48, 0.85, 1.30],
+  ['lu_diamond', 'Hantu Berlian', 0x7fd8e8, 60, 1.25, 1.25]
+];
+function makeEnemy(def, x, z) {
+  const [tn, label, col, hp, sp, sc] = def;
+  const s = makeSprite(tn, sc, col);
+  s.position.set(x, surfaceY(x, z) + 0.7, z);
+  const bgMat = new THREE.SpriteMaterial({ color: 0x1a1a1a, transparent: true, depthWrite: false, opacity: 0.85 });
+  const fgMat = new THREE.SpriteMaterial({ color: 0xff5050, transparent: true, depthWrite: false });
+  const bgS = new THREE.Sprite(bgMat); bgS.scale.set(0.95, 0.10, 1);
+  const fgS = new THREE.Sprite(fgMat); fgS.center.set(0, 0.5); fgS.scale.set(0.88, 0.06, 1); fgS.position.x = -0.44;
+  const bar = new THREE.Group(); bar.add(bgS); bar.add(fgS); bar.position.y = sc * 0.75 + 0.28;
+  s.add(bar);
+  scene.add(s);
+  enemies.push({ obj: s, hp, maxHp: hp, speed: sp + Math.random() * 0.25, hit: 0, dead: false, name: label, barFg: fgS });
+}
+function spawnEnemyNear() {
+  const def = ENEMY_TEX[Math.floor(Math.random() * ENEMY_TEX.length)];
+  const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 10;
+  let x = Math.round(player.pos.x + Math.cos(a) * r);
+  let z = Math.round(player.pos.z + Math.sin(a) * r);
+  x = Math.max(-HALF + 2, Math.min(HALF - 2, x));
+  z = Math.max(-HALF + 2, Math.min(HALF - 2, z));
+  makeEnemy(def, x, z);
+}
 function spawnEntities() {
-  const eTex = [
-    ['lu_coal', 'Golem Bara', 0x4a4a4a, 20, 1.35, 1.00],
-    ['lu_iron', 'Golem Besi', 0xb08a6a, 32, 1.05, 1.15],
-    ['lu_mese_crystal', 'Penjaga Mese', 0x66e0c8, 48, 0.85, 1.30],
-    ['lu_diamond', 'Hantu Berlian', 0x7fd8e8, 60, 1.25, 1.25]
-  ];
-  for (let i = 0; i < 12; i++) {
-    const [tn, label, col, hp, sp, sc] = eTex[i % eTex.length];
-    const s = makeSprite(tn, sc, col);
-    const x = (hash(i, 11) - 0.5) * 32, z = (hash(i, 12) - 0.5) * 32;
-    s.position.set(x, surfaceY(x, z) + 0.7, z);
-    scene.add(s);
-    enemies.push({ obj: s, hp, speed: sp + hash(i, 13) * 0.25, hit: 0, dead: false, name: label });
+  for (let i = 0; i < 14; i++) {
+    const def = ENEMY_TEX[i % ENEMY_TEX.length];
+    const a = hash(i, 31) * Math.PI * 2;
+    const r = 6 + hash(i, 32) * 18;
+    makeEnemy(def, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
   }
   const pTex = [
     ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
@@ -523,16 +547,40 @@ function spawnEntities() {
 }
 function damageEnemy(en, dmg) {
   en.hp -= dmg; en.hit = 0.25;
+  if (en.barFg) en.barFg.scale.x = 0.88 * Math.max(0, en.hp / en.maxHp);
   floatText(en.obj.position.x, en.obj.position.y + 0.8, en.obj.position.z, String(dmg));
   if (en.hp <= 0) {
-    en.dead = true; G.kills++; G.score += 10;
+    en.dead = true; G.kills++; G.score += 10 + Math.floor(en.maxHp / 10);
     scene.remove(en.obj);
-    toast(en.name + ' dikalahkan (+10)');
+    toast(en.name + ' dikalahkan (+' + (10 + Math.floor(en.maxHp / 10)) + ')');
     beep(520, 0.12, 'triangle', 0.06);
   }
 }
 function floatText(x, y, z, txt) {
   floaters.push({ x, y, z, txt, t: 0.8 });
+}
+
+/* Tangan senjata first-person (model di kamera) */
+let hand = null, handMat = null, handSwing = 0, handBob = 0, enemyTimer = 0;
+const HAND_TEX = {
+  pick_steel: 'lu_pick_steel', sword_wood: 'lu_sword_wood', sword_stone: 'lu_sword_stone',
+  sword_bronze: 'lu_sword_bronze', sword_steel: 'lu_sword_steel', sword_mese: 'lu_sword_mese',
+  sword_diamond: 'lu_sword_diamond', bow: '15_arrow_up'
+};
+function setupHand() {
+  handMat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, color: 0xcccccc });
+  hand = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), handMat);
+  hand.position.set(0.36, -0.30, -0.66);
+  hand.rotation.z = -0.55;
+  hand.renderOrder = 999;
+  camera.add(hand);
+  updateHandTexture();
+}
+function updateHandTexture() {
+  if (!handMat) return;
+  const name = HAND_TEX[selWeapon] || 'lu_pick_steel';
+  handMat.color.setHex(0xcccccc);
+  loadTex(name, tex => { handMat.map = tex; handMat.color.setHex(0xffffff); handMat.needsUpdate = true; });
 }
 
 /* ================= Update ================= */
@@ -580,6 +628,16 @@ function update(dt) {
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
+  /* Animasi tangan senjata */
+  if (hand) {
+    handSwing = Math.max(0, handSwing - dt);
+    const moving = wish.lengthSq() > 0.001;
+    handBob += dt * (moving ? 9 : 2);
+    hand.position.y = -0.30 + Math.sin(handBob) * 0.018;
+    hand.position.x = 0.36 + Math.cos(handBob * 0.5) * 0.006;
+    hand.rotation.x = handSwing > 0 ? -0.95 * (handSwing / 0.18) : 0;
+  }
+
   /* Mob */
   enemies.forEach(en => {
     if (en.dead) return;
@@ -603,6 +661,10 @@ function update(dt) {
     }
   });
   enemies = enemies.filter(e => !e.dead);
+  if (G.running && enemies.length < 9 && G.t - enemyTimer > 3) {
+    enemyTimer = G.t;
+    spawnEnemyNear();
+  }
 
   /* Barang */
   pickups.forEach(p => {
@@ -698,7 +760,7 @@ function updateQuest() {
       bar.querySelectorAll('.slot').forEach(s => s.classList.remove('sel'));
       slot.classList.add('sel');
       let extra = '';
-      if (it.kind === 'weapon' || it.kind === 'tool') { selWeapon = it.weapon; extra = ' · tekan 🔫 untuk pakai'; }
+      if (it.kind === 'weapon' || it.kind === 'tool') { selWeapon = it.weapon; updateHandTexture(); extra = ' · tekan 🔫 untuk pakai'; }
       else if (it.kind === 'block') { selBlock = it.block; extra = ' · tekan ＋ untuk pasang'; }
       else if (it.kind === 'food') { eatFood(it); }
       const lab = $('slot-label');
