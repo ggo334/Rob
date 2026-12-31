@@ -1,0 +1,18 @@
+/* Tambahan untuk demo 2D: tombol mirror facecam, ukuran besar, sentuhan. */
+#fc-mirror {
+  position: absolute; right: -2px; bottom: 14px; width: 26px; height: 26px;
+  border-radius: 50%; border: 1px solid rgba(255, 207, 77, .55);
+  background: rgba(13, 16, 23, .88); color: #ffcf4d; font-size: 12px;
+  line-height: 1; z-index: 3; cursor: pointer; padding: 0;
+}
+#facecam.big { width: 210px; height: 210px; }
+#facecam.dragging { cursor: grabbing; }
+#facecam video { transform: none; }
+#facecam.mirror video { transform: scaleX(-1); }
+#quest-track .q.done { color: #7ef08c; text-decoration: line-through; opacity: .7; }
+#inv-grid .ig img { width: 28px; height: 28px; image-rendering: pixelated; }
+#craft-list .stat-row {
+  display: flex; justify-content: space-between; font-size: 12px;
+  padding: 6px 8px; background: rgba(255,255,255,.04); border-radius: 8px;
+}
+#craft-list .stat-row b { color: var(--gold); }

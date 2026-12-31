@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>ROB · Realm of Blocks</title>
+<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==">
+<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="game.css" />
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hidden">
+    <div id="crosshair"><span class="ch"></span><span class="cv"></span><span class="dot"></span></div>
+
+    <div id="vitals">
+      <div class="lvl"><span id="lvl-num">1</span><small>LVL</small></div>
+      <div class="bars">
+        <div class="bar hp"><i id="bar-hp"></i><b id="hp-txt">100/100</b></div>
+        <div class="bar mp"><i id="bar-mp"></i></div>
+        <div class="bar sp"><i id="bar-sp"></i></div>
+        <div class="bar xp"><i id="bar-xp"></i></div>
+      </div>
+    </div>
+
+    <div id="mini-wrap">
+      <canvas id="minimap" width="128" height="128"></canvas>
+      <div id="coords">0, 0</div>
+      <div id="biome">Hutan</div>
+    </div>
+
+    <div id="quest-track">
+      <h4>Misi</h4>
+      <div class="q" id="quest-text">Kumpulkan 10 barang (0/10)</div>
+    </div>
+
+    <div id="top-buttons">
+      <button id="btn-facecam" class="hud-btn" title="Facecam (G)">📷</button>
+      <button id="btn-rec" class="hud-btn" title="Rekam (M)">⏺</button>
+      <button id="btn-inv" class="hud-btn" title="Tas (I)">🎒</button>
+      <button id="btn-menu" class="hud-btn" title="Menu (Esc)">☰</button>
+    </div>
+
+    <div id="skills">
+      <div class="skill" data-skill="dash"><span>Q</span><em>Dash</em><i></i></div>
+      <div class="skill" data-skill="heal"><span>R</span><em>Pulih</em><i></i></div>
+      <div class="skill" data-skill="shock"><span>V</span><em>Gelombang</em><i></i></div>
+    </div>
+
+    <div id="hotbar"></div>
+    <div id="slot-label"></div>
+
+    <div id="hitmarker">✕</div>
+    <div id="vignette"></div>
+    <div id="dmg-layer"></div>
+    <div id="toasts"></div>
+    <div id="banner"></div>
+    <div id="target-block"></div>
+
+    <!-- Facecam overlay (stream depan, bisa digeser, di-mirror, direkam) -->
+    <div id="facecam" class="hidden">
+      <div class="fc-inner"><video id="fc-video" autoplay playsinline muted></video></div>
+      <div id="fc-rec-badge">REC</div>
+      <button id="fc-mirror" title="Balik cermin">⇄</button>
+    </div>
+  </div>
+
+  <!-- ================= KONTROL MOBILE ================= -->
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="stick-knob"></div></div>
+    <div id="touch-buttons">
+      <button class="tb" id="tb-jump">⤒</button>
+      <button class="tb big" id="tb-fire">🔫</button>
+      <button class="tb" id="tb-place">＋</button>
+      <button class="tb" id="tb-sprint">»</button>
+    </div>
+  </div>
+
+  <!-- ================= LOADING ================= -->
+  <div id="loading">
+    <div class="load-inner">
+      <h1>ROB</h1>
+      <p class="sub">Realm of Blocks</p>
+      <div class="loadbar"><i id="load-fill"></i></div>
+      <p id="load-txt">Memuat tekstur…</p>
+    </div>
+  </div>
+
+  <!-- ================= START ================= -->
+  <div id="start-screen" class="screen hidden">
+    <div class="panel wide">
+      <h1>ROB <span>Realm of Blocks</span></h1>
+      <p class="tag">Petualangan blok 2D — gerak maju, kumpulkan barang, lawan mob, facecam aktif.</p>
+      <div class="row">
+        <button class="btn primary" id="btn-new">Mulai Baru</button>
+        <button class="btn" id="btn-continue">Lanjutkan</button>
+      </div>
+      <div class="row">
+        <button class="btn ghost" id="btn-howto">Cara Main</button>
+        <button class="btn ghost" id="btn-credits">Kredit Aset</button>
+      </div>
+      <div id="howto" class="hidden info">
+        <b>Desktop:</b> W A S D gerak (W = maju) · mouse tidak dipakai di mode 2D ini · klik kiri / tombol 🔫 menyerang ·
+        Q dash · R pulih HP · V gelombang · G facecam · M rekam · Esc menu.<br/>
+        <b>HP/Android:</b> stik kiri gerak (dorong ke atas = maju) · tombol 🔫 serang · ⤒ dash · » lari.
+        Facecam: tekan 📷 saat izin kamera diberikan; ⏺ merekam.
+      </div>
+      <div id="credits" class="hidden info">
+        Tekstur piksel dari gaya <b>minetest_game (Luanti)</b>; lihat ATTRIBUTION.md di repo.
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PAUSE / MENU ================= -->
+  <div id="pause-screen" class="screen hidden">
+    <div class="panel">
+      <h2>Jeda</h2>
+      <div class="settings">
+        <label>Kepekaan kamera <input type="range" id="opt-sens" min="20" max="300" value="100"></label>
+        <label>Jarak pandang <input type="range" id="opt-dist" min="2" max="6" value="4"></label>
+        <label>Volume <input type="range" id="opt-vol" min="0" max="100" value="80"></label>
+        <label class="chk"><input type="checkbox" id="opt-touch" checked> Tampilkan kontrol sentuh</label>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="btn-resume">Lanjut</button>
+        <button class="btn" id="btn-save">Simpan</button>
+        <button class="btn ghost" id="btn-quit">Menu Utama</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= INVENTORY ================= -->
+  <div id="inv-screen" class="screen hidden">
+    <div class="panel wide">
+      <h2>Tas &amp; Crafting</h2>
+      <div class="inv-cols">
+        <div>
+          <h3>Barang</h3>
+          <div id="inv-grid"></div>
+          <p class="hint">Barang yang diambil otomatis masuk hotbar.</p>
+        </div>
+        <div>
+          <h3>Status</h3>
+          <div id="craft-list"></div>
+        </div>
+      </div>
+      <div class="row"><button class="btn primary" id="btn-inv-close">Tutup</button></div>
+    </div>
+  </div>
+
+  <!-- ================= RECORD RESULT ================= -->
+  <div id="rec-screen" class="screen hidden">
+    <div class="panel">
+      <h2>Rekaman Siap</h2>
+      <video id="rec-video" controls playsinline></video>
+      <div class="row">
+        <a id="rec-download" class="btn primary" download="rob-gameplay.webm">Simpan Video</a>
+        <button class="btn ghost" id="rec-close">Tutup</button>
+      </div>
+      <p class="hint">Di Android, file webm otomatis disimpan ke Movies/ROB oleh aplikasi.</p>
+    </div>
+  </div>
+
+  <!-- ================= DEATH ================= -->
+  <div id="death-screen" class="screen hidden">
+    <div class="panel">
+      <h2 class="red">Kamu tumbang…</h2>
+      <p>Skor <b id="death-score">0</b> · Mob dikalahkan <b id="death-kills">0</b></p>
+      <div class="row"><button class="btn primary" id="btn-respawn">Bangkit Lagi</button></div>
+    </div>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
