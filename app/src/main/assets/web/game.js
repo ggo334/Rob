@@ -17,6 +17,7 @@ let AC = null;
 function beep(freq, dur, type, vol) {
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume().catch(() => {});
     const o = AC.createOscillator(), g = AC.createGain();
     o.type = type || 'square'; o.frequency.value = freq;
     g.gain.value = vol || 0.05;
@@ -26,15 +27,32 @@ function beep(freq, dur, type, vol) {
     o.stop(AC.currentTime + dur);
   } catch (e) {}
 }
-/* Efek suara paket Luanti (CC BY-SA 3.0) */
+/* Efek suara paket Luanti (CC BY-SA 3.0). File di folder sounds/ memakai
+   prefiks s_ agar pemanggilan nama aksi tetap ringkas. */
 const SFX = {};
-function sfx(name) {
+let soundLevel = 0.8;
+function unlockAudio() {
   try {
-    let a = SFX[name];
-    if (!a) { a = SFX[name] = new Audio('sounds/' + name + '.ogg'); a.volume = 0.45; }
-    a.currentTime = 0; a.play().catch(() => {});
+    if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+    Object.values(SFX).forEach(a => { try { a.volume = 0.45 * soundLevel; a.load(); } catch (e) {} });
   } catch (e) {}
 }
+function sfx(name) {
+  try {
+    unlockAudio();
+    let a = SFX[name];
+    if (!a) {
+      a = SFX[name] = new Audio('sounds/s_' + name + '.ogg');
+      a.volume = 0.45 * soundLevel;
+      a.preload = 'auto';
+    }
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio);
 function toast(msg) {
   const box = $('toasts');
   const el = document.createElement('div');
@@ -113,6 +131,8 @@ function initThree() {
   camera = new THREE.PerspectiveCamera(74, 1, 0.1, 240);
   camera.rotation.order = 'YXZ';
   raycaster = new THREE.Raycaster();
+  raycaster.params.Sprite = raycaster.params.Sprite || {};
+  raycaster.params.Sprite.threshold = 0.55;
   scene.add(camera);
 
   const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a6b3a, 1.25);
@@ -345,6 +365,54 @@ const PLANT_INFO = {
   seed_flower: ['lu_flower_rose', 'Benih Bunga'],
   sapling:     ['lu_sapling',     'Bibit Pohon']
 };
+/* Resep penggabungan barang: cost = bahan yang dikurangi saat dibuat. */
+const RECIPES = [
+  { out: 'stick',             qty: 4, cost: { wood: 2 } },
+  { out: 'copper_ingot',          cost: { copper_lump: 2 } },
+  { out: 'tin_ingot',             cost: { tin_lump: 2 } },
+  { out: 'gold_ingot',            cost: { gold_lump: 2 } },
+  { out: 'bronze',            qty: 2, cost: { copper_ingot: 1, tin_ingot: 1 } },
+  { out: 'steel_ingot',           cost: { iron: 2, coal: 1 } },
+  { out: 'mese_crystal_full',     cost: { mese_crystal: 3 } },
+  { out: 'paper',             qty: 3, cost: { papyrus: 3 } },
+  { out: 'book',                  cost: { paper: 3, stick: 1 } },
+  { out: 'book_written',          cost: { book: 1, mese_crystal: 1 } },
+  { out: 'snowball',          qty: 2, cost: { sand: 2 } },
+  { out: 'cactus_seedling',       cost: { papyrus: 2 } },
+  { out: 'obsidian_shard',        cost: { stone: 4, coal: 2 } },
+  { out: 'bronze_block',          cost: { bronze: 9 } },
+  { out: 'copper_block',          cost: { copper_ingot: 9 } },
+  { out: 'gold_block',            cost: { gold_ingot: 9 } },
+  { out: 'tin_block',             cost: { tin_ingot: 9 } },
+  { out: 'meselamp',              cost: { mese_crystal_full: 4, stick: 4 } },
+  { out: 'bookshelf',             cost: { wood: 6, book: 2 } },
+  { out: 'desert_cobble',         cost: { stone: 2 } },
+  { out: 'desert_stone_brick',    cost: { stone: 4 } },
+  { out: 'desert_sandstone_brick', cost: { sand: 4 } },
+  { out: 'sandstone_brick',       cost: { sand: 4 } }
+];
+function itemInfo(key) {
+  return WEAPON_INFO[key] || MATERIAL_INFO[key] || DECOR_INFO[key] || BLOCK_INFO[key] || PLANT_INFO[key] || null;
+}
+function itemLabel(key) { const i = itemInfo(key); return i ? i[1] : key; }
+function itemIcon(key) { const i = itemInfo(key); return i ? i[0] : null; }
+function itemExt(key) { const i = itemInfo(key); return (i && i[2]) || 'png'; }
+function canCraftRecipe(r) {
+  for (const k in r.cost) if ((bag[k] || 0) < r.cost[k]) return false;
+  return true;
+}
+function craftRecipe(idx) {
+  const r = RECIPES[idx];
+  if (!r || !canCraftRecipe(r)) { toast('Bahan untuk resep ini belum cukup'); return; }
+  for (const k in r.cost) bag[k] -= r.cost[k];
+  bag[r.out] = (bag[r.out] || 0) + (r.qty || 1);
+  G.items += r.qty || 1;
+  sfx('place');
+  renderHotbar();
+  const inv = $('inv-screen');
+  if (inv && !inv.classList.contains('hidden')) { toggleInv(); toggleInv(); }
+  toast(itemLabel(r.out) + (r.qty > 1 ? ' ×' + r.qty : '') + ' dibuat!');
+}
 function resetBag() {
   const b = {
     stone: 16, dirt: 16, wood: 16, leaves: 12, sand: 12, brick: 8, mese: 4, apple: 3,
@@ -525,8 +593,33 @@ function poolOf(mesh) {
   for (const k in pools) if (pools[k].mesh === mesh) return pools[k];
   return pools.stone;
 }
+function castPlant(maxDist) {
+  if (!plants.length) return null;
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const alive = plants.filter(p => !p.done).map(p => p.obj);
+  const hits = raycaster.intersectObjects(alive, false);
+  if (!hits.length || hits[0].distance > (maxDist || 5)) return null;
+  const plant = plants.find(p => p.obj === hits[0].object);
+  return plant ? { plant, hit: hits[0] } : null;
+}
+function destroyPlant(p) {
+  if (!p || p.done) return;
+  p.done = true;
+  scene.remove(p.obj);
+  if (p.kind === 'seed_flower') {
+    bag.seed_flower = (bag.seed_flower || 0) + 1;
+    floatText(p.x, p.obj.position.y + 0.55, p.z, 'benih bunga +1');
+  } else {
+    bag.sapling = (bag.sapling || 0) + 1;
+    floatText(p.x, p.obj.position.y + 0.55, p.z, 'bibit pohon +1');
+  }
+  sfx(p.kind === 'sapling' ? 'wood' : 'leaves');
+  renderHotbar();
+}
 function breakBlock() {
   if (!G.running || G.dead) return;
+  const ph = castPlant(4.8);
+  if (ph) { destroyPlant(ph.plant); return; }
   const hit = castBlock();
   if (!hit || hit.distance > 9) return;
   const pool = poolOf(hit.object);
@@ -542,6 +635,27 @@ function breakBlock() {
     bag[d] = (bag[d] || 0) + 1;
     toast(MATERIAL_INFO[d][1] + ' ditemukan!');
   }
+  /* Drop bibit/barang dari balok yang dihancurkan */
+  let dropped = null;
+  if (pool === pools.top && Math.random() < 0.22) {
+    bag.seed_flower = (bag.seed_flower || 0) + 1; dropped = 'benih bunga';
+  } else if (pool === pools.dirt && Math.random() < 0.12) {
+    bag.seed_flower = (bag.seed_flower || 0) + 1; dropped = 'benih bunga';
+  } else if (pool === pools.wood && Math.random() < 0.30) {
+    bag.sapling = (bag.sapling || 0) + 1; dropped = 'bibit pohon';
+  } else if (pool === pools.leaves && Math.random() < 0.22) {
+    const k = Math.random() < 0.55 ? 'seed_flower' : 'sapling';
+    bag[k] = (bag[k] || 0) + 1; dropped = k === 'seed_flower' ? 'benih bunga' : 'bibit pohon';
+  } else if (pool === pools.sand && Math.random() < 0.14) {
+    bag.snowball = (bag.snowball || 0) + 1; dropped = 'bola salju';
+  } else if (pool === pools.mese && Math.random() < 0.45) {
+    bag.mese_crystal = (bag.mese_crystal || 0) + 1; dropped = 'kristal mese';
+  }
+  if (dropped) {
+    floatText(rec.x, rec.y + 1.1, rec.z, dropped + ' +1');
+    toast(dropped + ' didapat dari balok hancur');
+  }
+  renderHotbar();
   if (rec.y === (colH.get(key(rec.x, rec.z)) | 0) - 1) colH.set(key(rec.x, rec.z), Math.max(1, (colH.get(key(rec.x, rec.z)) | 0) - 1));
   if (pool === pools.leaves) sfx('leaves');
   else if (pool === pools.wood) sfx('wood');
@@ -594,7 +708,8 @@ function plantSelected() {
   }
   const s = makeSprite(tex, scale, 0x6abf4b);
   const gy = surfaceY(x, z);
-  s.position.set(x, gy + scale * 0.55, z);
+  /* Sprite berada tepat di atas permukaan tanah (bukan mengambang setengah balok). */
+  s.position.set(x, gy - 0.5 + scale * 0.5, z);
   scene.add(s);
   plants.push({ obj: s, kind: selPlant, tex, x, z, t: 0, grow, scale, done: false });
   sfx('place');
@@ -603,13 +718,14 @@ function plantSelected() {
 }
 function growTree(x, z) {
   const gy = surfaceY(x, z);
+  /* Batang pertama duduk tepat di atas balok rumput/batu, tanpa celah. */
+  showBlock(pools.wood, x, gy, z);
   showBlock(pools.wood, x, gy + 1, z);
   showBlock(pools.wood, x, gy + 2, z);
-  showBlock(pools.wood, x, gy + 3, z);
   const leaves = [
-    [x + 1, gy + 3, z], [x - 1, gy + 3, z], [x, gy + 3, z + 1], [x, gy + 3, z - 1],
-    [x + 1, gy + 3, z + 1], [x - 1, gy + 3, z - 1], [x + 1, gy + 3, z - 1], [x - 1, gy + 3, z + 1],
-    [x, gy + 4, z], [x + 1, gy + 4, z], [x - 1, gy + 4, z], [x, gy + 4, z + 1], [x, gy + 4, z - 1]
+    [x + 1, gy + 2, z], [x - 1, gy + 2, z], [x, gy + 2, z + 1], [x, gy + 2, z - 1],
+    [x + 1, gy + 2, z + 1], [x - 1, gy + 2, z - 1], [x + 1, gy + 2, z - 1], [x - 1, gy + 2, z + 1],
+    [x, gy + 3, z], [x + 1, gy + 3, z], [x - 1, gy + 3, z], [x, gy + 3, z + 1], [x, gy + 3, z - 1]
   ];
   leaves.forEach(([lx, ly, lz]) => showBlock(pools.leaves, lx, ly, lz));
   sfx('wood');
@@ -628,6 +744,8 @@ function meleeAttack(dmg) {
   meleeCd = 0.35;
   handSwing = 0.18;
   sfx('wood');
+  const ph = castPlant(3.4);
+  if (ph) { destroyPlant(ph.plant); return; }
   /* utamakan hewan di dekat, jika tidak ada tambang balok di depan */
   let best = null, bd = 3.4;
   animals.forEach(en => {
@@ -855,7 +973,7 @@ function update(dt) {
   plants.forEach(p => {
     p.t += dt;
     const gy = surfaceY(p.x, p.z);
-    p.obj.position.y = gy + p.scale * 0.55 + Math.sin(G.t * 2 + p.x) * 0.02;
+    p.obj.position.y = gy - 0.5 + p.scale * 0.5 + Math.sin(G.t * 2 + p.x) * 0.02;
     if (p.grow > 0 && p.t >= p.grow) {
       p.done = true;
       scene.remove(p.obj);
@@ -1184,13 +1302,40 @@ function toggleInv() {
     cell(DECOR_INFO[k][0], 'png', DECOR_INFO[k][1], bag[k] || 0, false, () =>
       toast('Koleksi: ' + DECOR_INFO[k][1]));
   }
-  $('craft-list').innerHTML =
+  const list = $('craft-list');
+  list.innerHTML = '';
+  const craftHead = document.createElement('h3');
+  craftHead.textContent = 'Gabung Item — ketuk Buat bila bahan cukup';
+  list.appendChild(craftHead);
+  RECIPES.forEach((r, idx) => {
+    const ok = canCraftRecipe(r);
+    const row = document.createElement('div');
+    row.className = 'craft-row' + (ok ? ' ready' : ' no');
+    const icon = document.createElement('img');
+    const ic = itemIcon(r.out);
+    icon.src = ic ? 'textures/' + ic + '.' + itemExt(r.out) : '';
+    icon.alt = itemLabel(r.out);
+    const meta = document.createElement('div');
+    meta.className = 'craft-meta';
+    const name = document.createElement('b');
+    name.textContent = itemLabel(r.out) + (r.qty > 1 ? ' ×' + r.qty : '');
+    const cost = document.createElement('small');
+    cost.textContent = Object.keys(r.cost).map(k => itemLabel(k) + ' ×' + r.cost[k]).join(' + ');
+    meta.appendChild(name); meta.appendChild(cost);
+    const btn = document.createElement('button');
+    btn.className = 'craft-btn'; btn.textContent = ok ? 'Buat' : 'Kurang';
+    btn.disabled = !ok;
+    btn.addEventListener('click', () => craftRecipe(idx));
+    row.appendChild(icon); row.appendChild(meta); row.appendChild(btn);
+    list.appendChild(row);
+  });
+  list.insertAdjacentHTML('beforeend',
     '<div class="stat-row"><span>Skor</span><b>' + G.score + '</b></div>' +
     '<div class="stat-row"><span>Barang terkumpul</span><b>' + G.items + '</b></div>' +
     '<div class="stat-row"><span>Balok tersisa</span><b>' +
       Object.keys(BLOCK_INFO).reduce((a, k) => a + (bag[k] || 0), 0) + '</b></div>' +
     '<div class="stat-row"><span>Hewan di sekitar</span><b>' + animals.length + '</b></div>' +
-    '<div class="stat-row"><span>Level</span><b>' + (1 + Math.floor(G.score / 100)) + '</b></div>';
+    '<div class="stat-row"><span>Level</span><b>' + (1 + Math.floor(G.score / 100)) + '</b></div>');
 }
 
 /* ================= Layar & simpan ================= */
@@ -1200,11 +1345,15 @@ function startGame(load) {
     try {
       const s = JSON.parse(localStorage.getItem('rob_save') || 'null');
       if (s) {
-        player.pos.set(s.x, s.y, s.z); player.yaw = s.yaw || 0;
-        player.hp = s.hp; G.score = s.score || 0; G.items = s.items || 0;
+        const p = s.player || s;
+        player.pos.set(p.x || 0, p.y || 0, p.z || 0);
+        player.yaw = p.yaw || 0; player.pitch = p.pitch || 0;
+        player.hp = p.hp || player.maxhp;
+        G.score = s.score || 0; G.items = s.items || 0; G.questDone = !!s.questDone;
         if (s.bag) Object.assign(bag, s.bag);
         if (s.selBlock) selBlock = s.selBlock;
         if (s.selWeapon) selWeapon = s.selWeapon;
+        if (s.selPlant) selPlant = s.selPlant;
         restored = true;
       }
     } catch (e) {}
@@ -1237,12 +1386,43 @@ $('btn-quit').addEventListener('click', () => {
   show('pause-screen', false);
   show('start-screen', true);
 });
+function savePayload() {
+  return {
+    app: 'ROB Realm of Blocks', version: 1, savedAt: new Date().toISOString(),
+    player: {
+      x: player.pos.x, y: player.pos.y, z: player.pos.z,
+      yaw: player.yaw, pitch: player.pitch, hp: player.hp, maxhp: player.maxhp
+    },
+    score: G.score, items: G.items, questDone: G.questDone,
+    bag, selBlock, selWeapon, selPlant
+  };
+}
+function persistSave() {
+  try { localStorage.setItem('rob_save', JSON.stringify(savePayload())); } catch (e) {}
+}
+function backupAccount() {
+  persistSave();
+  const txt = JSON.stringify(savePayload(), null, 2);
+  if (window.RobBridge && typeof window.RobBridge.sendBackupEmail === 'function') {
+    window.RobBridge.sendBackupEmail(txt);
+    toast('Backup dibuka di aplikasi email — kirim ke emailmu sendiri');
+  } else {
+    const a = document.createElement('a');
+    a.href = 'mailto:?subject=' + encodeURIComponent('ROB backup ' + new Date().toISOString()) +
+      '&body=' + encodeURIComponent(txt);
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('Backup dibuka di aplikasi email');
+  }
+}
 $('btn-save').addEventListener('click', () => {
-  localStorage.setItem('rob_save', JSON.stringify({
-    x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw,
-    hp: player.hp, score: G.score, items: G.items, bag, selBlock, selWeapon
-  }));
-  toast('Permainan disimpan');
+  persistSave();
+  toast('Permainan disimpan di perangkat');
+});
+$('btn-backup').addEventListener('click', backupAccount);
+const volEl = $('opt-vol');
+if (volEl) volEl.addEventListener('input', () => {
+  soundLevel = Number(volEl.value || 80) / 100;
+  Object.values(SFX).forEach(a => { a.volume = 0.45 * soundLevel; });
 });
 $('btn-respawn').addEventListener('click', () => {
   respawn();

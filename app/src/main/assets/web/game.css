@@ -19,3 +19,21 @@
   padding: 6px 8px; background: rgba(255,255,255,.04); border-radius: 8px;
 }
 #craft-list .stat-row b { color: var(--gold); }
+#craft-list h3 { margin: 8px 0 6px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #8d99ab; }
+.craft-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px; margin-bottom: 6px;
+  background: rgba(255,255,255,.045); border: 1px solid rgba(255,207,77,.16);
+  border-radius: 10px;
+}
+.craft-row.ready { border-color: rgba(126,240,140,.35); }
+.craft-row.no { opacity: .58; }
+.craft-row img { width: 30px; height: 30px; image-rendering: pixelated; flex: 0 0 auto; }
+.craft-meta { flex: 1 1 auto; min-width: 0; }
+.craft-meta b { display: block; font-size: 12px; color: #f5d98a; }
+.craft-meta small { display: block; font-size: 10px; color: #9aa7b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.craft-btn {
+  flex: 0 0 auto; border: 1px solid rgba(255,207,77,.45); background: rgba(255,207,77,.12);
+  color: #ffcf4d; border-radius: 8px; padding: 5px 9px; font-size: 11px; cursor: pointer;
+}
+.craft-btn:disabled { opacity: .45; cursor: default; }
+.craft-btn:not(:disabled):active { transform: scale(.95); }
