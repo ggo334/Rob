@@ -250,7 +250,19 @@ const WEAPONS = {
   sword_steel:  { kind: 'sword', dmg: 27, label: 'Pedang Baja' },
   sword_mese:   { kind: 'sword', dmg: 36, label: 'Pedang Mese' },
   sword_diamond:{ kind: 'sword', dmg: 46, label: 'Pedang Berlian' },
-  bow:          { kind: 'bow',   dmg: 18, label: 'Busur Panah' }
+  bow:          { kind: 'bow',   dmg: 18, label: 'Busur Panah' },
+  axe_wood:     { kind: 'tool',  dmg: 4,  label: 'Kapak Kayu' },
+  axe_stone:    { kind: 'tool',  dmg: 7,  label: 'Kapak Batu' },
+  axe_bronze:   { kind: 'tool',  dmg: 10, label: 'Kapak Perunggu' },
+  axe_steel:    { kind: 'tool',  dmg: 14, label: 'Kapak Baja' },
+  axe_mese:     { kind: 'tool',  dmg: 18, label: 'Kapak Mese' },
+  axe_diamond:  { kind: 'tool',  dmg: 22, label: 'Kapak Berlian' },
+  shovel_wood:  { kind: 'tool',  dmg: 3,  label: 'Sekop Kayu' },
+  shovel_stone: { kind: 'tool',  dmg: 5,  label: 'Sekop Batu' },
+  shovel_bronze:{ kind: 'tool',  dmg: 7,  label: 'Sekop Perunggu' },
+  shovel_steel: { kind: 'tool',  dmg: 10, label: 'Sekop Baja' },
+  shovel_mese:  { kind: 'tool',  dmg: 13, label: 'Sekop Mese' },
+  shovel_diamond:{ kind:'tool',  dmg: 16, label: 'Sekop Berlian' }
 };
 
 /* ================= Tas (inventory) & barang ================= */
@@ -271,16 +283,58 @@ const WEAPON_INFO = {
   sword_steel:  ['lu_sword_steel',   'Pedang Baja'],
   sword_mese:   ['lu_sword_mese',    'Pedang Mese'],
   sword_diamond:['lu_sword_diamond', 'Pedang Berlian'],
-  bow:          ['15_arrow_up',     'Busur Panah', 'jpg']
+  bow:          ['15_arrow_up',      'Busur Panah', 'jpg'],
+  axe_wood:     ['lu_axe_wood',      'Kapak Kayu'],
+  axe_stone:    ['lu_axe_stone',     'Kapak Batu'],
+  axe_bronze:   ['lu_axe_bronze',    'Kapak Perunggu'],
+  axe_steel:    ['lu_axe_steel',     'Kapak Baja'],
+  axe_mese:     ['lu_axe_mese',      'Kapak Mese'],
+  axe_diamond:  ['lu_axe_diamond',    'Kapak Berlian'],
+  shovel_wood:  ['lu_shovel_wood',   'Sekop Kayu'],
+  shovel_stone: ['lu_shovel_stone',  'Sekop Batu'],
+  shovel_bronze:['lu_shovel_bronze', 'Sekop Perunggu'],
+  shovel_steel: ['lu_shovel_steel',  'Sekop Baja'],
+  shovel_mese:  ['lu_shovel_mese',   'Sekop Mese'],
+  shovel_diamond:['lu_shovel_diamond','Sekop Berlian']
 };
-const ORE_INFO = {
-  lu_coal:         ['coal',         'Bata Bara'],
-  lu_iron:         ['iron',         'Bijih Besi'],
-  lu_diamond:      ['diamond',      'Berlian'],
-  lu_mese_crystal: ['mese_crystal', 'Kristal Mese'],
-  lu_stick:        ['stick',        'Tongkat'],
-  lu_clay:         ['clay',         'Tanah Liat'],
-  lu_bronze:       ['bronze',       'Perunggu']
+const MATERIAL_INFO = {
+  coal:             ['lu_coal',              'Bata Bara'],
+  iron:             ['lu_iron',              'Bijih Besi'],
+  diamond:          ['lu_diamond',            'Berlian'],
+  mese_crystal:     ['lu_mese_crystal',      'Kristal Mese'],
+  stick:            ['lu_stick',              'Tongkat'],
+  clay:             ['lu_clay',               'Tanah Liat'],
+  bronze:           ['lu_bronze',             'Perunggu'],
+  copper_lump:      ['lu_copper_lump',       'Biji Tembaga'],
+  copper_ingot:     ['lu_copper_ingot',      'Ingot Tembaga'],
+  tin_lump:         ['lu_tin_lump',          'Biji Timah'],
+  tin_ingot:        ['lu_tin_ingot',         'Ingot Timah'],
+  gold_lump:        ['lu_gold_lump',          'Biji Emas'],
+  gold_ingot:       ['lu_gold_ingot',         'Ingot Emas'],
+  steel_ingot:      ['lu_steel_ingot',        'Baja Batangan'],
+  obsidian_shard:   ['lu_obsidian_shard',     'Pecahan Obsidian'],
+  paper:            ['lu_paper',              'Kertas'],
+  book:             ['lu_book',               'Buku'],
+  book_written:     ['lu_book_written',       'Buku Tulis'],
+  snowball:         ['lu_snowball',           'Bola Salju'],
+  cactus_seedling:  ['lu_cactus_seedling',    'Biji Kaktus'],
+  papyrus:          ['lu_papyrus',            'Enceng'],
+  mese_crystal_full:['lu_mese_crystal_full',  'Kristal Mese Utuh']
+};
+const MATERIAL_TEX = {};
+for (const mk in MATERIAL_INFO) MATERIAL_TEX[MATERIAL_INFO[mk][0]] = mk;
+const DECOR_INFO = {
+  bronze_block:           ['lu_bronze_block',           'Blok Perunggu'],
+  copper_block:           ['lu_copper_block',           'Blok Tembaga'],
+  gold_block:             ['lu_gold_block',             'Blok Emas'],
+  tin_block:              ['lu_tin_block',             'Blok Timah'],
+  meselamp:               ['lu_meselamp',               'Lampu Mese'],
+  bookshelf:              ['lu_bookshelf',              'Rak Buku'],
+  obsidian_glass:         ['lu_obsidian_glass',         'Kaca Obsidian'],
+  desert_cobble:          ['lu_desert_cobble',          'Batu Cangkang Gurun'],
+  desert_sandstone_brick: ['lu_desert_sandstone_brick','Batu Bata Pasir Gurun'],
+  desert_stone_brick:     ['lu_desert_stone_brick',     'Batu Bata Gurun'],
+  sandstone_brick:        ['lu_sandstone_brick',        'Batu Bata Pasir']
 };
 const FLOWER_TEXS = [
   'lu_flower_rose', 'lu_flower_tulip', 'lu_flower_tulip_black',
@@ -292,13 +346,22 @@ const PLANT_INFO = {
   sapling:     ['lu_sapling',     'Bibit Pohon']
 };
 function resetBag() {
-  return {
+  const b = {
     stone: 16, dirt: 16, wood: 16, leaves: 12, sand: 12, brick: 8, mese: 4, apple: 3,
     seed_flower: 4, sapling: 2,
     coal: 0, iron: 0, diamond: 0, mese_crystal: 0, stick: 0, clay: 0, bronze: 0,
+    copper_lump: 0, copper_ingot: 0, tin_lump: 0, tin_ingot: 0,
+    gold_lump: 0, gold_ingot: 0, steel_ingot: 0, obsidian_shard: 0,
+    paper: 0, book: 0, book_written: 0, snowball: 0, cactus_seedling: 0,
+    papyrus: 0, mese_crystal_full: 0,
     pick_steel: 1, sword_wood: 1, sword_stone: 1, sword_bronze: 1,
-    sword_steel: 1, sword_mese: 1, sword_diamond: 1, bow: 1
+    sword_steel: 1, sword_mese: 1, sword_diamond: 1, bow: 1,
+    axe_wood: 1, axe_stone: 1, axe_bronze: 1, axe_steel: 1, axe_mese: 1, axe_diamond: 1,
+    shovel_wood: 1, shovel_stone: 1, shovel_bronze: 1, shovel_steel: 1,
+    shovel_mese: 1, shovel_diamond: 1
   };
+  for (const k in DECOR_INFO) b[k] = 1;
+  return b;
 }
 let bag = resetBag();
 function bagKeyForPool(pool) {
@@ -473,6 +536,12 @@ function breakBlock() {
   const bk = bagKeyForPool(pool);
   if (bk) bag[bk] = (bag[bk] || 0) + 1;
   else if (pool === pools.top) bag.dirt = (bag.dirt || 0) + 1;
+  else if (pool === pools.stone && Math.random() < 0.14) {
+    const drops = ['coal', 'copper_lump', 'tin_lump', 'iron'];
+    const d = drops[Math.floor(Math.random() * drops.length)];
+    bag[d] = (bag[d] || 0) + 1;
+    toast(MATERIAL_INFO[d][1] + ' ditemukan!');
+  }
   if (rec.y === (colH.get(key(rec.x, rec.z)) | 0) - 1) colH.set(key(rec.x, rec.z), Math.max(1, (colH.get(key(rec.x, rec.z)) | 0) - 1));
   if (pool === pools.leaves) sfx('leaves');
   else if (pool === pools.wood) sfx('wood');
@@ -550,7 +619,7 @@ function growTree(x, z) {
 function fireAction() {
   if (!G.running || G.dead) return;
   const w = WEAPONS[selWeapon];
-  if (w && w.kind === 'sword') meleeAttack(w.dmg);
+  if (w && (w.kind === 'sword' || (w.kind === 'tool' && w.dmg > 0))) meleeAttack(w.dmg);
   else if (w && w.kind === 'bow') shootArrow();
   else breakBlock();
 }
@@ -671,7 +740,12 @@ function spawnEntities() {
     ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
     ['lu_iron', 'Bijih Besi', 0xb08a6a], ['lu_diamond', 'Berlian', 0x7fd8e8],
     ['lu_mese_crystal', 'Kristal Mese', 0x66e0c8], ['lu_stick', 'Tongkat', 0xa8763a],
-    ['lu_clay', 'Tanah Liat', 0xc88a7a], ['lu_bronze', 'Perunggu', 0xd09050]
+    ['lu_clay', 'Tanah Liat', 0xc88a7a], ['lu_bronze', 'Perunggu', 0xd09050],
+    ['lu_copper_lump', 'Biji Tembaga', 0xd08a50], ['lu_tin_lump', 'Biji Timah', 0xb8c0c8],
+    ['lu_gold_lump', 'Biji Emas', 0xe8c24a], ['lu_steel_ingot', 'Baja', 0xc8ccd4],
+    ['lu_obsidian_shard', 'Obsidian', 0x5a4a80], ['lu_paper', 'Kertas', 0xf0ead8],
+    ['lu_book', 'Buku', 0xc85a4a], ['lu_snowball', 'Salju', 0xffffff],
+    ['lu_papyrus', 'Enceng', 0x9ac86a]
   ];
   for (let i = 0; i < 22; i++) {
     const [tn, label, col] = pTex[i % pTex.length];
@@ -697,7 +771,11 @@ let hand = null, handMat = null, handSwing = 0, handBob = 0;
 const HAND_TEX = {
   pick_steel: 'lu_pick_steel', sword_wood: 'lu_sword_wood', sword_stone: 'lu_sword_stone',
   sword_bronze: 'lu_sword_bronze', sword_steel: 'lu_sword_steel', sword_mese: 'lu_sword_mese',
-  sword_diamond: 'lu_sword_diamond', bow: '15_arrow_up'
+  sword_diamond: 'lu_sword_diamond', bow: '15_arrow_up',
+  axe_wood: 'lu_axe_wood', axe_stone: 'lu_axe_stone', axe_bronze: 'lu_axe_bronze',
+  axe_steel: 'lu_axe_steel', axe_mese: 'lu_axe_mese', axe_diamond: 'lu_axe_diamond',
+  shovel_wood: 'lu_shovel_wood', shovel_stone: 'lu_shovel_stone', shovel_bronze: 'lu_shovel_bronze',
+  shovel_steel: 'lu_shovel_steel', shovel_mese: 'lu_shovel_mese', shovel_diamond: 'lu_shovel_diamond'
 };
 function setupHand() {
   handMat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, color: 0xcccccc });
@@ -816,7 +894,7 @@ function update(dt) {
     if (p.obj.position.distanceTo(player.pos) < 1.4) {
       p.taken = true; G.items++; G.score += 5;
       if (p.tex === 'lu_apple') bag.apple = (bag.apple || 0) + 1;
-      else if (ORE_INFO[p.tex]) { const ok = ORE_INFO[p.tex][0]; bag[ok] = (bag[ok] || 0) + 1; }
+      else if (MATERIAL_TEX[p.tex]) { const mk = MATERIAL_TEX[p.tex]; bag[mk] = (bag[mk] || 0) + 1; }
       scene.remove(p.obj);
       toast(p.name + ' diambil (+5)');
       sfx('pickup');
@@ -1087,19 +1165,24 @@ function toggleInv() {
   }
   head('Makanan');
   cell('lu_apple', 'png', 'Apel (+20 HP)', bag.apple || 0, false, () => eatFood('apple', 'Apel'));
-  head('Hasil Tambang');
-  let oreAny = false;
-  for (const t in ORE_INFO) {
-    const ok = ORE_INFO[t][0];
-    if (!(bag[ok] > 0)) continue;
-    oreAny = true;
-    cell(t, 'png', ORE_INFO[t][1], bag[ok], false, () => toast(ORE_INFO[t][1] + ' sudah terkumpul'));
+  head('Bahan & Tambang — diambil dari tanah dan benda melayang');
+  let matAny = false;
+  for (const k in MATERIAL_INFO) {
+    if (!(bag[k] > 0)) continue;
+    matAny = true;
+    cell(MATERIAL_INFO[k][0], 'png', MATERIAL_INFO[k][1], bag[k], false, () =>
+      toast(MATERIAL_INFO[k][1] + ' terkumpul ×' + bag[k]));
   }
-  if (!oreAny) {
+  if (!matAny) {
     const p = document.createElement('p');
     p.className = 'hint';
-    p.textContent = 'Belum ada tambang — dekati benda melayang di tanah untuk mengambilnya.';
+    p.textContent = 'Belum ada bahan — tambang batu atau dekati benda melayang di tanah.';
     grid.appendChild(p);
+  }
+  head('Blok Koleksi');
+  for (const k in DECOR_INFO) {
+    cell(DECOR_INFO[k][0], 'png', DECOR_INFO[k][1], bag[k] || 0, false, () =>
+      toast('Koleksi: ' + DECOR_INFO[k][1]));
   }
   $('craft-list').innerHTML =
     '<div class="stat-row"><span>Skor</span><b>' + G.score + '</b></div>' +
