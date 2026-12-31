@@ -49,6 +49,7 @@ Rob/
 | Lihat sekitar | drag mouse / klik-seret | drag area kanan layar |
 | Tambang blok | klik kiri | tombol 🔫 |
 | Taruh blok | klik kanan | tombol ＋ |
+| Tanam benih (bunga/pohon) | pilih benih di tas, klik kanan | pilih benih, tekan ＋ di tanah |
 | Lompat | `Space` | tombol ▲ Lompat |
 | Dash cepat | `Q` | tap ikon Q |
 | Tas / ganti item | `I` | tombol 🎒 |

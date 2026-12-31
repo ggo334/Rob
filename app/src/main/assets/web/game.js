@@ -240,6 +240,7 @@ function surfaceY(x, z) {
 const G = { running: false, dead: false, score: 0, kills: 0, items: 0, questDone: false, t: 0 };
 let selBlock = 'stone'; /* balok aktif dari hotbar untuk tombol ＋ */
 let selWeapon = 'pick_steel'; /* senjata/alat aktif dari hotbar */
+let selPlant = null; /* benih/bibit aktif untuk tombol ＋ di tanah */
 let meleeCd = 0, arrowCd = 0, jumpCd = 0, dashT = 0;
 const WEAPONS = {
   pick_steel:   { kind: 'tool',  dmg: 0,  label: 'Beliung Baja' },
@@ -281,9 +282,19 @@ const ORE_INFO = {
   lu_clay:         ['clay',         'Tanah Liat'],
   lu_bronze:       ['bronze',       'Perunggu']
 };
+const FLOWER_TEXS = [
+  'lu_flower_rose', 'lu_flower_tulip', 'lu_flower_tulip_black',
+  'lu_flower_dandelion_yellow', 'lu_flower_dandelion_white',
+  'lu_flower_viola', 'lu_flower_geranium'
+];
+const PLANT_INFO = {
+  seed_flower: ['lu_flower_rose', 'Benih Bunga'],
+  sapling:     ['lu_sapling',     'Bibit Pohon']
+};
 function resetBag() {
   return {
     stone: 16, dirt: 16, wood: 16, leaves: 12, sand: 12, brick: 8, mese: 4, apple: 3,
+    seed_flower: 4, sapling: 2,
     coal: 0, iron: 0, diamond: 0, mese_crystal: 0, stick: 0, clay: 0, bronze: 0,
     pick_steel: 1, sword_wood: 1, sword_stone: 1, sword_bronze: 1,
     sword_steel: 1, sword_mese: 1, sword_diamond: 1, bow: 1
@@ -400,7 +411,7 @@ function endLook(e) {
 }
 canvas.addEventListener('pointerup', endLook);
 canvas.addEventListener('pointercancel', () => { look.active = false; });
-canvas.addEventListener('contextmenu', e => { e.preventDefault(); placeBlock(); });
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); placeAction(); });
 
 /* Tombol sentuh */
 function hold(id, down, up) {
@@ -411,7 +422,7 @@ function hold(id, down, up) {
 }
 hold('tb-jump', doJump);
 hold('tb-fire', fireAction);
-hold('tb-place', placeBlock);
+hold('tb-place', placeAction);
 
 /* ================= Aksi ================= */
 function doJump() {
@@ -490,6 +501,51 @@ function placeBlock() {
   sfx('place');
 }
 
+/* Tanaman: benih bunga langsung tumbuh; bibit pohon tumbuh beberapa detik */
+function placeAction() {
+  if (!G.running || G.dead) return;
+  if (selPlant) plantSelected(); else placeBlock();
+}
+function plantSelected() {
+  const info = PLANT_INFO[selPlant];
+  if (!info) return;
+  if (!(bag[selPlant] > 0)) { toast(info[1] + ' habis'); return; }
+  const hit = castBlock();
+  if (!hit || hit.distance > 8) { toast('Arahkan ke tanah/rumput di dekatmu lalu tekan ＋'); return; }
+  const x = Math.round(hit.point.x), z = Math.round(hit.point.z);
+  const dx = x - player.pos.x, dz = z - player.pos.z;
+  if (Math.abs(dx) < 0.8 && Math.abs(dz) < 0.8) { toast('Geser dulu sedikit dari titikmu'); return; }
+  for (const p of plants) if (!p.done && Math.abs(p.x - x) < 0.7 && Math.abs(p.z - z) < 0.7) { toast('Sudah ada tanaman di sini'); return; }
+  bag[selPlant]--;
+  let tex = info[0], grow = 0, scale = 0.42;
+  if (selPlant === 'seed_flower') {
+    tex = FLOWER_TEXS[Math.floor(Math.random() * FLOWER_TEXS.length)];
+  } else {
+    grow = 12; scale = 0.45;
+  }
+  const s = makeSprite(tex, scale, 0x6abf4b);
+  const gy = surfaceY(x, z);
+  s.position.set(x, gy + scale * 0.55, z);
+  scene.add(s);
+  plants.push({ obj: s, kind: selPlant, tex, x, z, t: 0, grow, scale, done: false });
+  sfx('place');
+  renderHotbar();
+  toast(info[1] + (grow ? ' ditanam — tunggu tumbuh' : ' ditanam!'));
+}
+function growTree(x, z) {
+  const gy = surfaceY(x, z);
+  showBlock(pools.wood, x, gy + 1, z);
+  showBlock(pools.wood, x, gy + 2, z);
+  showBlock(pools.wood, x, gy + 3, z);
+  const leaves = [
+    [x + 1, gy + 3, z], [x - 1, gy + 3, z], [x, gy + 3, z + 1], [x, gy + 3, z - 1],
+    [x + 1, gy + 3, z + 1], [x - 1, gy + 3, z - 1], [x + 1, gy + 3, z - 1], [x - 1, gy + 3, z + 1],
+    [x, gy + 4, z], [x + 1, gy + 4, z], [x - 1, gy + 4, z], [x, gy + 4, z + 1], [x, gy + 4, z - 1]
+  ];
+  leaves.forEach(([lx, ly, lz]) => showBlock(pools.leaves, lx, ly, lz));
+  sfx('wood');
+}
+
 /* ================= Senjata ================= */
 function fireAction() {
   if (!G.running || G.dead) return;
@@ -503,7 +559,19 @@ function meleeAttack(dmg) {
   meleeCd = 0.35;
   handSwing = 0.18;
   sfx('wood');
-  /* tanpa monster: ayunan senjata tetap bisa menambang balok di depan dekat */
+  /* utamakan hewan di dekat, jika tidak ada tambang balok di depan */
+  let best = null, bd = 3.4;
+  animals.forEach(en => {
+    if (en.dead) return;
+    const d = en.obj.position.distanceTo(player.pos);
+    if (d < bd) { bd = d; best = en; }
+  });
+  if (best) {
+    damageAnimal(best, dmg);
+    const dir = best.obj.position.clone().sub(player.pos).setY(0).normalize();
+    best.obj.position.addScaledVector(dir, 0.5);
+    return;
+  }
   const hit = castBlock();
   if (hit && hit.distance <= 4.6) breakBlock();
 }
@@ -529,8 +597,9 @@ function eatFood(key, label) {
   renderHotbar();
 }
 
-/* ================= Barang & panah ================= */
-let pickups = [], floaters = [], arrows = [];
+/* ================= Barang, panah, tanaman & hewan ================= */
+let pickups = [], floaters = [], arrows = [], plants = [], animals = [];
+let animalTimer = 0;
 function makeSprite(texName, scale, fallbackHex) {
   const mat = new THREE.SpriteMaterial({ color: fallbackHex, transparent: true, depthWrite: false });
   loadTex(texName, t => { mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; });
@@ -538,6 +607,65 @@ function makeSprite(texName, scale, fallbackHex) {
   s.scale.set(scale, scale, 1);
   return s;
 }
+/* Hewan pasif: sprite pixel digambar langsung di kanvas (tanpa aset eksternal) */
+function animalCanvas(kind) {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 24;
+  const g = c.getContext('2d');
+  const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  if (kind === 'pig') {
+    R(7, 10, 18, 9, '#f2a0b3'); R(23, 8, 8, 9, '#f2a0b3');
+    R(23, 6, 3, 3, '#d97b93'); R(28, 6, 3, 3, '#d97b93');
+    R(29, 11, 3, 4, '#e88aa2');
+    R(8, 19, 3, 4, '#c9788c'); R(14, 19, 3, 4, '#c9788c');
+    R(21, 19, 3, 4, '#c9788c'); R(26, 19, 3, 4, '#c9788c');
+    R(27, 10, 1, 1, '#222222');
+  } else if (kind === 'chicken') {
+    R(8, 10, 15, 9, '#f4f4f0'); R(23, 6, 7, 8, '#f4f4f0');
+    R(23, 4, 5, 2, '#e04848'); R(29, 9, 3, 2, '#f2c14b');
+    R(11, 12, 8, 4, '#cfcfc8');
+    R(12, 18, 2, 4, '#f2c14b'); R(20, 18, 2, 4, '#f2c14b');
+    R(27, 8, 1, 1, '#222222');
+  } else if (kind === 'cow') {
+    R(5, 9, 21, 11, '#7a5230'); R(24, 7, 8, 11, '#5f3d22');
+    R(26, 10, 4, 5, '#e8e0d2');
+    R(24, 5, 2, 2, '#d8c9a8'); R(30, 5, 2, 2, '#d8c9a8');
+    R(8, 20, 3, 4, '#3f2a18'); R(14, 20, 3, 4, '#3f2a18');
+    R(20, 20, 3, 4, '#3f2a18'); R(26, 20, 3, 4, '#3f2a18');
+    R(29, 9, 1, 1, '#111111');
+  } else {
+    R(6, 8, 18, 12, '#ecece6'); R(4, 10, 4, 8, '#e2e2da'); R(22, 9, 4, 9, '#e2e2da');
+    R(24, 11, 7, 8, '#8a8a86'); R(25, 12, 1, 1, '#111111');
+    R(10, 20, 3, 4, '#5a5a56'); R(21, 20, 3, 4, '#5a5a56');
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+  return t;
+}
+const ANIMAL_DEFS = [
+  { kind: 'pig',     name: 'Babi',  speed: 0.55, scale: 0.85, hp: 20 },
+  { kind: 'chicken', name: 'Ayam',  speed: 0.85, scale: 0.55, hp: 8 },
+  { kind: 'cow',     name: 'Sapi',  speed: 0.38, scale: 0.95, hp: 30 },
+  { kind: 'sheep',   name: 'Domba', speed: 0.45, scale: 0.80, hp: 18 }
+];
+function spawnAnimal(def, x, z) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: animalCanvas(def.kind), transparent: true, depthWrite: false }));
+  s.scale.set(def.scale, def.scale, 1);
+  s.position.set(x, surfaceY(x, z) + def.scale * 0.55, z);
+  scene.add(s);
+  animals.push({ obj: s, def, hp: def.hp, maxHp: def.hp, dir: Math.random() * Math.PI * 2, wt: 0, hit: 0, dead: false, bob: Math.random() * 6.28 });
+}
+function damageAnimal(en, dmg) {
+  en.hp -= dmg; en.hit = 0.25;
+  floatText(en.obj.position.x, en.obj.position.y + 0.6, en.obj.position.z, String(dmg));
+  if (en.hp <= 0) {
+    en.dead = true; G.score += 10;
+    scene.remove(en.obj);
+    toast(en.def.name + ' ditangkap (+10)');
+    beep(520, 0.12, 'triangle', 0.06);
+    animalTimer = G.t;
+  }
+}
+
 function spawnEntities() {
   const pTex = [
     ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
@@ -553,6 +681,12 @@ function spawnEntities() {
     scene.add(s);
     pickups.push({ obj: s, tex: tn, name: label, taken: false, bob: hash(i, 23) * 6.28 });
   }
+  const kinds = ['pig', 'chicken', 'cow', 'sheep', 'pig', 'sheep', 'chicken'];
+  kinds.forEach((k, i) => {
+    const def = ANIMAL_DEFS.find(a => a.kind === k);
+    const a = hash(i, 41) * Math.PI * 2, r = 8 + hash(i, 42) * 14;
+    spawnAnimal(def, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+  });
 }
 function floatText(x, y, z, txt) {
   floaters.push({ x, y, z, txt, t: 0.8 });
@@ -639,6 +773,41 @@ function update(dt) {
     hand.rotation.x = handSwing > 0 ? -0.95 * (handSwing / 0.18) : 0;
   }
 
+  /* Tanaman tumbuh */
+  plants.forEach(p => {
+    p.t += dt;
+    const gy = surfaceY(p.x, p.z);
+    p.obj.position.y = gy + p.scale * 0.55 + Math.sin(G.t * 2 + p.x) * 0.02;
+    if (p.grow > 0 && p.t >= p.grow) {
+      p.done = true;
+      scene.remove(p.obj);
+      growTree(p.x, p.z);
+      toast('Pohon tumbuh!');
+    }
+  });
+  plants = plants.filter(p => !p.done);
+
+  /* Hewan pasif berkeliaran (tidak menyerang pemain) */
+  animals.forEach(en => {
+    if (en.dead) return;
+    en.hit = Math.max(0, en.hit - dt);
+    en.wt -= dt;
+    if (en.wt <= 0) { en.dir = Math.random() * Math.PI * 2; en.wt = 2 + Math.random() * 3; }
+    en.obj.position.x += Math.cos(en.dir) * en.def.speed * dt;
+    en.obj.position.z += Math.sin(en.dir) * en.def.speed * dt;
+    if (Math.abs(en.obj.position.x) > HALF - 3 || Math.abs(en.obj.position.z) > HALF - 3) en.dir += Math.PI;
+    en.obj.position.y = surfaceY(en.obj.position.x, en.obj.position.z) + en.def.scale * 0.55
+      + Math.sin(G.t * 3 + en.bob) * 0.03;
+    en.obj.material.opacity = en.hit > 0 ? 0.55 : 1;
+  });
+  animals = animals.filter(a => !a.dead);
+  if (G.running && animals.length < 5 && G.t - animalTimer > 5) {
+    animalTimer = G.t;
+    const def = ANIMAL_DEFS[Math.floor(Math.random() * ANIMAL_DEFS.length)];
+    const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 9;
+    spawnAnimal(def, Math.round(player.pos.x + Math.cos(a) * r), Math.round(player.pos.z + Math.sin(a) * r));
+  }
+
   /* Barang */
   pickups.forEach(p => {
     if (p.taken) return;
@@ -661,6 +830,8 @@ function update(dt) {
     a.vel.y -= 6 * dt;
     a.obj.position.addScaledVector(a.vel, dt);
     a.life -= dt;
+    const hit = animals.find(en => !en.dead && en.obj.position.distanceTo(a.obj.position) < 0.95);
+    if (hit) { damageAnimal(hit, WEAPONS.bow.dmg); scene.remove(a.obj); a.life = 0; }
     if (a.life <= 0) scene.remove(a.obj);
   });
   arrows = arrows.filter(a => a.life > 0);
@@ -721,7 +892,9 @@ function renderHotbar() {
     { key: 'sword_mese', kind: 'weapon' },
     { key: 'bow', kind: 'weapon' },
     { key: 'apple', kind: 'food' },
-    { key: selBlock, kind: 'block' }
+    { key: selBlock, kind: 'block' },
+    { key: 'seed_flower', kind: 'plant' },
+    { key: 'sapling', kind: 'plant' }
   ];
   defs.forEach((d, i) => {
     let icon, ext = 'png', label, count = null, active = false;
@@ -730,6 +903,9 @@ function renderHotbar() {
       active = selWeapon === d.key;
     } else if (d.kind === 'food') {
       icon = 'lu_apple'; label = 'Apel (+20 HP)'; count = bag.apple || 0;
+    } else if (d.kind === 'plant') {
+      const info = PLANT_INFO[d.key]; icon = info[0]; label = info[1] + ' (＋)';
+      count = bag[d.key] || 0; active = selPlant === d.key;
     } else {
       const info = BLOCK_INFO[d.key] || BLOCK_INFO.stone; icon = info[0]; label = info[1] + ' (＋)';
       count = bag[d.key] || 0; active = true;
@@ -744,11 +920,13 @@ function renderHotbar() {
     slot.addEventListener('click', () => {
       let extra = '';
       if (d.kind === 'weapon' || d.kind === 'tool') {
-        selWeapon = d.key; updateHandTexture(); extra = ' · tekan 🔫 untuk pakai';
+        selPlant = null; selWeapon = d.key; updateHandTexture(); extra = ' · tekan 🔫 untuk pakai';
       } else if (d.kind === 'food') {
-        eatFood('apple', 'Apel');
+        selPlant = null; eatFood('apple', 'Apel');
+      } else if (d.kind === 'plant') {
+        selPlant = d.key; extra = ' · arahkan ke tanah lalu tekan ＋';
       } else {
-        extra = ' · tekan ＋ untuk pasang';
+        selPlant = null; extra = ' · tekan ＋ untuk pasang';
       }
       const lab = $('slot-label');
       lab.textContent = label + extra;
@@ -890,14 +1068,21 @@ function toggleInv() {
     if (!(bag[k] > 0)) continue;
     const info = WEAPON_INFO[k];
     cell(info[0], info[2] || 'png', info[1], bag[k], selWeapon === k, () => {
-      selWeapon = k; updateHandTexture(); toast(info[1] + ' dipakai — tekan 🔫');
+      selPlant = null; selWeapon = k; updateHandTexture(); toast(info[1] + ' dipakai — tekan 🔫');
     });
   }
   head('Balok — ketuk lalu tekan ＋ untuk memasang');
   for (const k in BLOCK_INFO) {
     if (!(bag[k] > 0)) continue;
     cell(BLOCK_INFO[k][0], 'png', BLOCK_INFO[k][1], bag[k], selBlock === k, () => {
-      selBlock = k; toast(BLOCK_INFO[k][1] + ' dipilih untuk ＋');
+      selPlant = null; selBlock = k; toast(BLOCK_INFO[k][1] + ' dipilih untuk ＋');
+    });
+  }
+  head('Tanaman — ketuk benih, lalu tekan ＋ di atas tanah/rumput');
+  for (const k in PLANT_INFO) {
+    if (!(bag[k] > 0)) continue;
+    cell(PLANT_INFO[k][0], 'png', PLANT_INFO[k][1], bag[k], selPlant === k, () => {
+      selPlant = k; toast(PLANT_INFO[k][1] + ' dipilih — arahkan ke tanah lalu tekan ＋');
     });
   }
   head('Makanan');
@@ -921,6 +1106,7 @@ function toggleInv() {
     '<div class="stat-row"><span>Barang terkumpul</span><b>' + G.items + '</b></div>' +
     '<div class="stat-row"><span>Balok tersisa</span><b>' +
       Object.keys(BLOCK_INFO).reduce((a, k) => a + (bag[k] || 0), 0) + '</b></div>' +
+    '<div class="stat-row"><span>Hewan di sekitar</span><b>' + animals.length + '</b></div>' +
     '<div class="stat-row"><span>Level</span><b>' + (1 + Math.floor(G.score / 100)) + '</b></div>';
 }
 
@@ -952,7 +1138,9 @@ function startGame(load) {
 }
 $('btn-new').addEventListener('click', () => {
   G.score = 0; G.items = 0; G.questDone = false;
-  bag = resetBag(); selWeapon = 'pick_steel'; selBlock = 'stone';
+  bag = resetBag(); selWeapon = 'pick_steel'; selBlock = 'stone'; selPlant = null;
+  plants.forEach(p => scene.remove(p.obj)); plants = [];
+  animals.forEach(a => scene.remove(a.obj)); animals = [];
   renderHotbar(); updateHandTexture();
   startGame(false);
 });

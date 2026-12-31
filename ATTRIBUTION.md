@@ -68,6 +68,19 @@ Game **ROB · Realm of Blocks** memakai media (tekstur & suara) dari game open-s
 | lu_pick_mese.png | default_tool_mesepick.png |
 | lu_pick_diamond.png | default_tool_diamondpick.png |
 
+### Tanaman: bunga & bibit pohon (`mods/flowers/textures/`, `mods/default/textures/`)
+
+| File ROB | Sumber |
+|---|---|
+| lu_flower_rose.png | flowers_rose.png |
+| lu_flower_tulip.png | flowers_tulip.png |
+| lu_flower_tulip_black.png | flowers_tulip_black.png |
+| lu_flower_dandelion_yellow.png | flowers_dandelion_yellow.png |
+| lu_flower_dandelion_white.png | flowers_dandelion_white.png |
+| lu_flower_viola.png | flowers_viola.png |
+| lu_flower_geranium.png | flowers_geranium.png |
+| lu_sapling.png | default_sapling.png |
+
 ### Efek suara (`app/src/main/assets/web/sounds/`)
 
 | File ROB | Sumber (`mods/default/sounds/`) | Pemakaian |
@@ -87,6 +100,8 @@ Game **ROB · Realm of Blocks** memakai media (tekstur & suara) dari game open-s
   unggahan. Ganti dengan aset berlisensi bebas jika aplikasi didistribusikan ulang.
 - Kode game (JavaScript `game.js`, Java `MainActivity.java`, Gradle) adalah karya
   baru; tidak terikat CC BY-SA.
+- Sprite hewan (babi, ayam, sapi, domba) digambar prosedural dengan kanvas piksel
+  di `game.js` (`animalCanvas`); bukan media pihak ketiga.
 
 ## Kewajiban ShareAlike (CC BY-SA 3.0)
 
