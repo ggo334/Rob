@@ -1,20 +1,20 @@
-# ROB · Realm of Blocks (demo 2D + APK Android)
+# ROB · Realm of Blocks (3D first-person + APK Android)
 
-Game kecil 2D kanvas yang dibungkus WebView menjadi APK Android.
+Game 3D blok first-person (Three.js, dibungkus WebView menjadi APK Android).
 Fitur yang diperbaiki/dijalankan di versi ini:
 
-- **Gerak maju jalan** — `W` / tombol atas joystick (dan `A S D` + stik kiri)
-  menggerakkan karakter setiap frame; karakter terus melangkah selama tombol ditahan.
-- **Kamera mengikuti pemain** — kamera smooth mengikuti posisi karakter dan
-  di-clamp ke batas dunia.
+- **Gerak maju jalan** — `W` / dorong joystick ke atas menggerakkan pemain
+  searah hadap kamera; vektor kecepatan dihitung ulang setiap frame, jadi
+  karakter terus melangkah selama tombol ditahan (tidak berhenti di satu langkah).
+- **Kamera first-person** — kamera ada di kepala pemain; drag sisi kanan layar
+  (atau gerak mouse) memutar yaw/pitch, sehingga pandangan selalu mengikuti arah hadap.
+- **Dunia balok** — terrain voxel prosedural (rumput, tanah, batu, pohon),
+  gravitasi + lompat, klik kiri menambang blok, klik kanan menaruh blok.
 - **Facecam berfungsi** — overlay kamera depan bulat: tombol 📷 atau `G`,
-  bisa digeser, tombol ⇄ untuk mirror, dobel-klik untuk ubah ukuran;
-  tombol ⏺ atau `M` merekam gameplay menjadi file `.webm` (di APK otomatis
-  disimpan ke `Movies/ROB`).
-- **Kontrol sentuh** — joystick kiri + tombol serang / dash / lari.
+  bisa digeser, tombol ⇄ mirror, dobel-klik ubah ukuran; tombol ⏺ / `M`
+  merekam `.webm` (di APK otomatis tersimpan ke `Movies/ROB`).
 - Mob berkeliaran & mengejar, barang bisa diambil, misi kumpul 10 barang,
-  HP/cooldown skill (Q dash, R pulih, V gelombang), minimap, simpan otomatis
-  ke `localStorage`.
+  HP/cooldown skill (Q dash-lompat, R pulih, V gelombang), simpan `localStorage`.
 
 > Catatan: desain besar voxel 3D (three.js, 9 biome, combat penuh) dari
 > draf sebelumnya tidak ikut sumbernya di sesi ini, jadi versi ini adalah
@@ -32,7 +32,8 @@ Rob/
 │     ├─ assets/web/
 │     │  ├─ index.html              # HUD + layar menu/jeda/mati/rekam
 │     │  ├─ style.css / game.css
-│     │  ├─ game.js                 # loop, fisika, kamera, facecam, mob
+│     │  ├─ lib/three.min.js        # Three.js r160 bundle lokal (offline)
+│     │  ├─ game.js                 # scene 3D, fisika, kamera, facecam, mob
 │     │  └─ textures/*.jpg          # 20 tekstur piksel
 │     └─ res/                       # tema, ikon, string
 ├─ textures/                        # salinan mentah aset tekstur
@@ -45,8 +46,10 @@ Rob/
 | Aksi | Desktop | Android |
 |---|---|---|
 | Maju / gerak | `W A S D` / panah | joystick kiri (dorong atas = maju) |
-| Serang | klik kiri | tombol 🔫 |
-| Dash | `Q` / `Space` | tombol ⤒ |
+| Lihat sekitar | drag mouse / klik-seret | drag area kanan layar |
+| Tambang blok | klik kiri | tombol 🔫 |
+| Taruh blok | klik kanan | tombol ＋ |
+| Lompat / dash | `Q` / `Space` | tombol ⤒ |
 | Pulih HP | `R` | tap ikon R |
 | Gelombang | `V` | tap ikon V |
 | Lari | `Shift` | tombol » |

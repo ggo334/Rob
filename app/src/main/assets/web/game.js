@@ -1,114 +1,224 @@
-/* ROB · Realm of Blocks — demo 2D canvas.
- * Perbaikan yang diminta:
- *  - Gerak maju: input (W / stick atas) memutar vektor kecepatan SETIAP frame,
- *    bukan hanya saat tombol ditekan, sehingga karakter benar-benar jalan terus.
- *  - Kamera: mengikuti pemain halus (smooth lerp) dan di-clamp ke batas dunia.
- *  - Facecam: overlay kamera depan (getUserMedia), geser / mirror / resize,
- *    tombol 📷 (G) dan rekam ⏺ (M) jadi file webm.
+/* ROB · Realm of Blocks — versi 3D (Three.js, first-person).
+ * Perbaikan inti:
+ *  - Maju (W / joystick atas) bergerak searah hadap kamera, kecepatan
+ *    dihitung tiap frame (bukan event sekali) → karakter benar-benar jalan.
+ *  - Kamera first-person mengikuti kepala pemain; drag di layar kanan /
+ *    mouse memutar pandangan (yaw + pitch).
+ *  - Facecam overlay + perekam webm tetap jalan di atas WebGL.
  */
 (() => {
 'use strict';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
-const ctx = canvas.getContext('2d');
 
-let W = 0, H = 0;
-function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = canvas.clientWidth || window.innerWidth;
-  H = canvas.clientHeight || window.innerHeight;
-  canvas.width = Math.floor(W * dpr);
-  canvas.height = Math.floor(H * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+/* ================= Util UI ================= */
+let AC = null;
+function beep(freq, dur, type, vol) {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'square'; o.frequency.value = freq;
+    g.gain.value = vol || 0.05;
+    o.connect(g); g.connect(AC.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
+    o.stop(AC.currentTime + dur);
+  } catch (e) {}
 }
-window.addEventListener('resize', resize);
-resize();
+function toast(msg) {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast'; el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 2400);
+}
+function banner(txt) {
+  const b = $('banner');
+  b.textContent = txt; b.classList.add('on');
+  setTimeout(() => b.classList.remove('on'), 1600);
+}
+function show(el, on) { $(el).classList.toggle('hidden', !on); }
 
-/* ---------------- Aset tekstur ---------------- */
+/* ================= Three.js ================= */
+let renderer, scene, camera, raycaster;
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const TEX = {};
 const TEX_FILES = [
   '00_bone','01_red_item','02_green_figure','03_dark_planks','04_checker_ball',
   '05_dark_block','06_white_block','07_slime','08_stick','09_tnt',
-  '10_black_block','11_cobweb','12_hotbar_slots','13_honey_drip','14_fire',
-  '15_arrow_up','16_mushroom','17_bars_a','18_bars_b','19_pickaxe'
+  '10_black_block','11_cobweb','13_honey_drip','14_fire','15_arrow_up',
+  '16_mushroom','17_bars_a','18_bars_b','19_pickaxe'
 ];
+const texLoader = new THREE.TextureLoader();
 TEX_FILES.forEach(n => {
-  const img = new Image();
-  img.onload = () => { TEX[n] = img; };
-  img.src = 'textures/' + n + '.jpg';
+  const t = texLoader.load('textures/' + n + '.jpg', undefined, undefined, () => {});
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  TEX[n] = t;
 });
-const tex = n => TEX[n] || null;
 
-/* ---------------- Dunia ---------------- */
-const WORLD_W = 2400, WORLD_H = 1600, TILE = 48;
-const BIOMES = ['Hutan','Rimba','Sabana','Taiga','Gurun','Pantai','Padang Salju'];
+function initThree() {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'medium-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x86b4e6);
+  scene.fog = new THREE.Fog(0x86b4e6, 20, 80);
+  camera = new THREE.PerspectiveCamera(74, 1, 0.1, 240);
+  camera.rotation.order = 'YXZ';
+  raycaster = new THREE.Raycaster();
 
-const G = { running: false, dead: false, score: 0, kills: 0, items: 0, t: 0, questDone: false };
-const player = {
-  x: 260, y: 300, vx: 0, vy: 0, face: 1,
-  hp: 100, maxhp: 100, invuln: 0, walk: 0,
-  dashCd: 0, healCd: 0, shockCd: 0, dashT: 0
-};
-const cam = { x: 0, y: 0 };
-let enemies = [], pickups = [], decor = [], floaters = [];
+  const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a6b3a, 0.95);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff2cc, 1.15);
+  sun.position.set(35, 60, 25);
+  scene.add(sun);
 
-const PICKUP_DEFS = [
-  ['16_mushroom','Jamur'], ['07_slime','Slime'], ['00_bone','Tulang'],
-  ['08_stick','Tongkat'], ['19_pickaxe','Beliung'], ['09_tnt','TNT'],
-  ['15_arrow_up','Panah'], ['01_red_item','Batu Merah']
-];
-const ENEMY_DEFS = [
-  ['01_red_item','Imp Merah'], ['14_fire','Api'], ['07_slime','Slime Gelap'], ['10_black_block','Bayangan']
-];
+  buildTerrain();
+  spawnEntities();
+  onResize();
+  window.addEventListener('resize', onResize);
+}
+function onResize() {
+  if (!renderer) return;
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
 
-function rnd(a, b) { return a + Math.random() * (b - a); }
+/* ================= Dunia balok ================= */
+const CS = 40, HALF = CS / 2;
+const pools = {};
+const colH = new Map();
 
-function seedWorld() {
-  pickups = []; enemies = []; decor = []; floaters = [];
-  for (let i = 0; i < 26; i++) {
-    const d = PICKUP_DEFS[i % PICKUP_DEFS.length];
-    pickups.push({ x: rnd(90, WORLD_W - 90), y: rnd(90, WORLD_H - 90), t: d[0], name: d[1], bob: rnd(0, 6.28) });
+function hash(x, z) {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function smooth(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function groundH(x, z) {
+  const n = smooth(x * 0.18, z * 0.18);
+  return 2 + Math.floor(n * 7);
+}
+const key = (x, z) => x + ',' + z;
+
+function makePool(name, texName, cap) {
+  const mat = new THREE.MeshLambertMaterial({ map: TEX[texName] });
+  const mesh = new THREE.InstancedMesh(boxGeo, mat, cap);
+  mesh.frustumCulled = false;
+  mesh.count = cap;
+  scene.add(mesh);
+  const rec = Array.from({ length: cap }, () => ({ x: 0, y: -999, z: 0, used: false }));
+  pools[name] = { mesh, rec, cap, next: 0 };
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, zero);
+  return pools[name];
+}
+const dummy = new THREE.Object3D();
+function showBlock(pool, x, y, z) {
+  for (let k = 0; k < pool.cap; k++) {
+    const i = (pool.next + k) % pool.cap;
+    if (!pool.rec[i].used) {
+      pool.rec[i] = { x, y, z, used: true };
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pool.mesh.setMatrixAt(i, dummy.matrix);
+      pool.mesh.instanceMatrix.needsUpdate = true;
+      pool.next = (i + 1) % pool.cap;
+      return i;
+    }
   }
-  for (let i = 0; i < 12; i++) {
-    const d = ENEMY_DEFS[i % ENEMY_DEFS.length];
-    enemies.push({
-      x: rnd(260, WORLD_W - 260), y: rnd(260, WORLD_H - 260),
-      vx: 0, vy: 0, hp: 30, maxhp: 30, t: d[0], name: d[1],
-      face: 1, hit: 0, wander: rnd(0, 6.28), speed: rnd(0.7, 1.3)
-    });
+  return -1;
+}
+function hideBlock(pool, id) {
+  pool.rec[id].used = false;
+  pool.rec[id].y = -999;
+  pool.mesh.setMatrixAt(id, new THREE.Matrix4().makeScale(0, 0, 0));
+  pool.mesh.instanceMatrix.needsUpdate = true;
+}
+
+function buildTerrain() {
+  makePool('top', '07_slime', 1800);
+  makePool('dirt', '03_dark_planks', 5000);
+  makePool('stone', '11_cobweb', 14000);
+  for (let z = -HALF; z < HALF; z++) {
+    for (let x = -HALF; x < HALF; x++) {
+      const h = groundH(x, z);
+      colH.set(key(x, z), h);
+      for (let y = 0; y < h; y++) {
+        const pool = y === h - 1 ? pools.top : (y >= h - 3 ? pools.dirt : pools.stone);
+        showBlock(pool, x, y, z);
+      }
+    }
   }
-  const decorTex = ['09_tnt', '13_honey_drip', '03_dark_planks', '17_bars_a'];
-  for (let i = 0; i < 42; i++) {
-    decor.push({ x: rnd(50, WORLD_W - 50), y: rnd(50, WORLD_H - 50), t: decorTex[i % decorTex.length], s: 44 });
+  /* beberapa pohon dan dekorasi blok */
+  for (let i = 0; i < 14; i++) {
+    const x = Math.floor(hash(i, 1) * (CS - 8)) - HALF + 4;
+    const z = Math.floor(hash(i, 2) * (CS - 8)) - HALF + 4;
+    const h = colH.get(key(x, z));
+    showBlock(pools.dirt, x, h, z);
+    showBlock(pools.dirt, x, h + 1, z);
+    showBlock(pools.top, x, h + 2, z);
+    showBlock(pools.top, x + 1, h + 2, z);
+    showBlock(pools.top, x - 1, h + 2, z);
+    showBlock(pools.top, x, h + 2, z + 1);
+    showBlock(pools.top, x, h + 2, z - 1);
   }
 }
-seedWorld();
+function surfaceY(x, z) {
+  const cx = Math.round(x), cz = Math.round(z);
+  const h = colH.get(key(cx, cz));
+  return h === undefined ? 0 : h;
+}
 
-/* ---------------- Input keyboard ---------------- */
+/* ================= Pemain ================= */
+const G = { running: false, dead: false, score: 0, kills: 0, items: 0, questDone: false, t: 0 };
+const player = {
+  pos: new THREE.Vector3(0, 0, 0),
+  vel: new THREE.Vector3(),
+  yaw: 0, pitch: 0, onGround: true,
+  hp: 100, maxhp: 100, invuln: 0,
+  dashCd: 0, healCd: 0, shockCd: 0, dashT: 0, sprint: false, walkPhase: 0
+};
+function respawn() {
+  player.pos.set(0, surfaceY(0, 0) + 0.05, 0);
+  player.vel.set(0, 0, 0);
+  player.yaw = Math.PI * 0.25; player.pitch = 0;
+  player.hp = player.maxhp; player.invuln = 1;
+}
+
+/* ================= Input ================= */
 const keys = {};
 const KEYMAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'dash',
+  ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
   KeyQ: 'dash', KeyR: 'heal', KeyV: 'shock', KeyG: 'face', KeyM: 'rec',
-  KeyE: 'interact', Escape: 'pause', KeyI: 'inv'
+  Escape: 'pause', KeyI: 'inv'
 };
 window.addEventListener('keydown', e => {
-  const k = KEYMAP[e.code];
-  if (!k) return;
+  const k = KEYMAP[e.code]; if (!k) return;
   e.preventDefault();
   if (!keys[k]) onPress(k);
   keys[k] = true;
 });
 window.addEventListener('keyup', e => {
-  const k = KEYMAP[e.code];
-  if (!k) return;
+  const k = KEYMAP[e.code]; if (!k) return;
   keys[k] = false;
   if (k === 'sprint') player.sprint = false;
 });
 function onPress(k) {
-  if (k === 'dash') doDash();
+  if (k === 'jump' || k === 'dash') doDash();
   else if (k === 'heal') doHeal();
   else if (k === 'shock') doShock();
   else if (k === 'face') toggleFacecam();
@@ -117,7 +227,7 @@ function onPress(k) {
   else if (k === 'inv') toggleInv();
 }
 
-/* ---------------- Input joystick sentuh ---------------- */
+/* Joystick kiri */
 const stick = $('stick'), knob = $('stick-knob');
 const joy = { active: false, id: null, dx: 0, dy: 0, cx: 0, cy: 0 };
 function stickCenter() {
@@ -145,56 +255,50 @@ function moveStick(e) {
   knob.style.transform = `translate(${dx}px,${dy}px)`;
 }
 
+/* Drag pandangan di kanvas (selain joystick/tombol) */
+const look = { active: false, id: null, lx: 0, ly: 0, moved: false };
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && e.clientX < window.innerWidth * 0.45) return; // area joystick
+  look.active = true; look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY; look.moved = false;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!look.active || e.pointerId !== look.id) return;
+  const dx = e.clientX - look.lx, dy = e.clientY - look.ly;
+  look.lx = e.clientX; look.ly = e.clientY;
+  if (Math.abs(dx) + Math.abs(dy) > 3) look.moved = true;
+  player.yaw -= dx * 0.0035;
+  player.pitch -= dy * 0.0033;
+  player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+});
+function endLook(e) {
+  if (!look.active || e.pointerId !== look.id) return;
+  look.active = false;
+  if (!look.moved && e.pointerType === 'mouse') breakBlock();
+}
+canvas.addEventListener('pointerup', endLook);
+canvas.addEventListener('pointercancel', () => { look.active = false; });
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); placeBlock(); });
+
 /* Tombol sentuh */
-const hold = id => {
+function hold(id, down, up) {
   const el = $(id); if (!el) return;
-  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('on'); touchAction(id, true); });
-  ['pointerup','pointercancel','pointerleave'].forEach(ev =>
-    el.addEventListener(ev, () => { el.classList.remove('on'); touchAction(id, false); }));
-};
-function touchAction(id, down) {
-  if (id === 'tb-sprint') player.sprint = down;
-  else if (down && id === 'tb-jump') doDash();
-  else if (down && id === 'tb-fire') attack();
-  else if (down && id === 'tb-place') toast('Tidak ada blok untuk dipasang di demo ini');
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('on'); down && down(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev =>
+    el.addEventListener(ev, () => { el.classList.remove('on'); up && up(); }));
 }
-hold('tb-jump'); hold('tb-fire'); hold('tb-place'); hold('tb-sprint');
+hold('tb-jump', doDash);
+hold('tb-fire', breakBlock);
+hold('tb-place', placeBlock);
+hold('tb-sprint', () => player.sprint = true, () => player.sprint = false);
 
-/* Klik kanvas = serang (mouse) */
-canvas.addEventListener('pointerdown', e => { if (G.running && !G.dead && e.pointerType === 'mouse') attack(); });
-
-/* ---------------- Aksi pemain ---------------- */
-let attackCd = 0;
-function attack() {
-  if (attackCd > 0) return;
-  attackCd = 0.35;
-  const hm = $('hitmarker');
-  hm.classList.add('on'); setTimeout(() => hm.classList.remove('on'), 90);
-  beep(320, 0.06, 'square', 0.04);
-  enemies.forEach(en => {
-    if (en.hp <= 0) return;
-    const d = Math.hypot(en.x - player.x, en.y - player.y);
-    if (d < 80) damageEnemy(en, 12);
-  });
-}
-function damageEnemy(en, dmg) {
-  en.hp -= dmg; en.hit = 0.25;
-  floaters.push({ x: en.x, y: en.y - 24, txt: String(dmg), t: 0.8, crit: false });
-  if (en.hp <= 0) {
-    G.kills++; G.score += 10;
-    toast(en.name + ' dikalahkan (+10)');
-    beep(520, 0.12, 'triangle', 0.06);
-    en.dead = true;
-  }
-}
+/* ================= Aksi ================= */
 function doDash() {
   if (player.dashCd > 0 || !G.running) return;
-  player.dashCd = 1.2; player.dashT = 0.18;
-  let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joy.dx;
-  let dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.dy;
-  const l = Math.hypot(dx, dy) || 1;
-  player.vx = dx / l * 9; player.vy = dy / l * 9;
-  beep(700, 0.08, 'sawtooth', 0.05);
+  if (!player.onGround) return;
+  player.dashCd = 1.2;
+  player.vel.y = 7.6; player.onGround = false;
+  beep(520, 0.09, 'square', 0.05);
 }
 function doHeal() {
   if (player.healCd > 0 || !G.running) return;
@@ -209,85 +313,165 @@ function doShock() {
   beep(180, 0.25, 'sawtooth', 0.08);
   enemies.forEach(en => {
     if (en.hp <= 0) return;
-    if (Math.hypot(en.x - player.x, en.y - player.y) < 150) damageEnemy(en, 20);
+    if (en.pos.distanceTo(player.pos) < 7) damageEnemy(en, 20);
   });
-  floaters.push({ x: player.x, y: player.y - 40, txt: 'Gelombang!', t: 0.7, crit: true });
+  toast('Gelombang kejut!');
 }
 
-/* ---------------- Audio kecil ---------------- */
-let AC = null;
-function beep(freq, dur, type, vol) {
-  try {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    const o = AC.createOscillator(), g = AC.createGain();
-    o.type = type || 'square'; o.frequency.value = freq;
-    g.gain.value = vol || 0.05;
-    o.connect(g); g.connect(AC.destination);
-    o.start();
-    g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
-    o.stop(AC.currentTime + dur);
-  } catch (e) { /* audio tak tersedia */ }
+/* Raycast blok tengah layar */
+function castBlock() {
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const meshes = [pools.top.mesh, pools.dirt.mesh, pools.stone.mesh];
+  const hits = raycaster.intersectObjects(meshes, false);
+  return hits.length ? hits[0] : null;
+}
+function poolOf(mesh) {
+  if (mesh === pools.top.mesh) return pools.top;
+  if (mesh === pools.dirt.mesh) return pools.dirt;
+  return pools.stone;
+}
+function breakBlock() {
+  if (!G.running || G.dead) return;
+  const hit = castBlock();
+  if (!hit || hit.distance > 9) return;
+  const pool = poolOf(hit.object);
+  const rec = pool.rec[hit.instanceId];
+  if (!rec || !rec.used) return;
+  hideBlock(pool, hit.instanceId);
+  if (rec.y === (colH.get(key(rec.x, rec.z)) | 0) - 1) colH.set(key(rec.x, rec.z), Math.max(1, (colH.get(key(rec.x, rec.z)) | 0) - 1));
+  beep(240, 0.07, 'square', 0.05);
+  floatText(rec.x, rec.y + 1, rec.z, '−1');
+}
+function placeBlock() {
+  if (!G.running || G.dead) return;
+  const hit = castBlock();
+  if (!hit || hit.distance > 9) return;
+  const n = hit.face.normal;
+  const x = Math.round(hit.point.x - n.x * 0.5);
+  const y = Math.round(hit.point.y - n.y * 0.5);
+  const z = Math.round(hit.point.z - n.z * 0.5);
+  /* jangan tempatkan di dalam tubuh pemain */
+  const dx = x - player.pos.x, dz = z - player.pos.z;
+  if (Math.abs(dx) < 0.9 && Math.abs(dz) < 0.9 && y >= player.pos.y - 1 && y <= player.pos.y + 2) return;
+  showBlock(pools.stone, x, y, z);
+  beep(330, 0.06, 'square', 0.05);
 }
 
-/* ---------------- Update ---------------- */
+/* ================= Mob & barang ================= */
+let enemies = [], pickups = [], floaters = [];
+function makeSprite(texName, scale) {
+  const mat = new THREE.SpriteMaterial({ map: TEX[texName], transparent: true, depthWrite: false });
+  const s = new THREE.Sprite(mat);
+  s.scale.set(scale, scale, 1);
+  return s;
+}
+function spawnEntities() {
+  const eTex = ['01_red_item', '14_fire', '07_slime'];
+  for (let i = 0; i < 10; i++) {
+    const s = makeSprite(eTex[i % eTex.length], 1.3);
+    const x = (hash(i, 11) - 0.5) * 30, z = (hash(i, 12) - 0.5) * 30;
+    s.position.set(x, surfaceY(x, z) + 0.7, z);
+    scene.add(s);
+    enemies.push({ obj: s, hp: 30, speed: 1.1 + hash(i, 13), hit: 0, dead: false, name: 'Mob' });
+  }
+  const pTex = [['16_mushroom', 'Jamur'], ['00_bone', 'Tulang'], ['19_pickaxe', 'Beliung'], ['08_stick', 'Tongkat'], ['15_arrow_up', 'Panah'], ['09_tnt', 'TNT']];
+  for (let i = 0; i < 22; i++) {
+    const s = makeSprite(pTex[i % pTex.length][0], 0.8);
+    const x = (hash(i, 21) - 0.5) * 36, z = (hash(i, 22) - 0.5) * 36;
+    s.position.set(x, surfaceY(x, z) + 0.45, z);
+    scene.add(s);
+    pickups.push({ obj: s, name: pTex[i % pTex.length][1], taken: false, bob: hash(i, 23) * 6.28 });
+  }
+}
+function damageEnemy(en, dmg) {
+  en.hp -= dmg; en.hit = 0.25;
+  floatText(en.obj.position.x, en.obj.position.y + 0.8, en.obj.position.z, String(dmg));
+  if (en.hp <= 0) {
+    en.dead = true; G.kills++; G.score += 10;
+    scene.remove(en.obj);
+    toast(en.name + ' dikalahkan (+10)');
+    beep(520, 0.12, 'triangle', 0.06);
+  }
+}
+function floatText(x, y, z, txt) {
+  floaters.push({ x, y, z, txt, t: 0.8 });
+}
+
+/* ================= Update ================= */
 function update(dt) {
   G.t += dt;
-  attackCd = Math.max(0, attackCd - dt);
   player.invuln = Math.max(0, player.invuln - dt);
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.healCd = Math.max(0, player.healCd - dt);
   player.shockCd = Math.max(0, player.shockCd - dt);
-  player.dashT = Math.max(0, player.dashT - dt);
 
-  /* Vektor input: keyboard + joystick. Ini inti perbaikan "karakter maju":
-     kecepatan dihitung ulang tiap frame dari state tombol, bukan event sekali. */
+  /* Arah gerak relatif yaw kamera (W = maju menghadap kamera) */
+  const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joy.dx;
-  let iy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.dy;
-  const il = Math.hypot(ix, iy);
-  if (il > 1) { ix /= il; iy /= il; }
-  const speed = player.sprint ? 4.6 : 3.0;
-  if (player.dashT <= 0) {
-    player.vx += (ix * speed - player.vx) * Math.min(1, dt * 10);
-    player.vy += (iy * speed - player.vy) * Math.min(1, dt * 10);
-  }
-  player.x += player.vx;
-  player.y += player.vy;
-  player.x = Math.max(24, Math.min(WORLD_W - 24, player.x));
-  player.y = Math.max(24, Math.min(WORLD_H - 24, player.y));
-  if (Math.abs(ix) > 0.15) player.face = ix > 0 ? 1 : -1;
-  if (il > 0.2) player.walk += dt * 10;
+  let iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.dy;
+  /* joy.dy negatif = dorong atas = maju (sama dengan W) */
+  const fwd = new THREE.Vector3(-sin, 0, -cos);
+  const right = new THREE.Vector3(cos, 0, -sin);
+  const wish = new THREE.Vector3()
+    .addScaledVector(fwd, -iz)
+    .addScaledVector(right, ix);
+  if (wish.lengthSq() > 0.001) wish.normalize();
+  const speed = player.sprint ? 6.2 : 4.2;
+  player.vel.x = wish.x * speed;
+  player.vel.z = wish.z * speed;
 
-  /* Mob: kejar pemain saat dekat, kalau tidak berkeliaran */
+  /* Gravitasi & lompat */
+  player.vel.y -= 22 * dt;
+  player.pos.addScaledVector(player.vel, dt);
+  const gy = surfaceY(player.pos.x, player.pos.z);
+  if (player.pos.y <= gy) {
+    player.pos.y = gy;
+    player.vel.y = 0;
+    player.onGround = true;
+  } else if (player.pos.y > gy + 0.05) {
+    player.onGround = false;
+  }
+  /* Batas dunia */
+  player.pos.x = Math.max(-HALF + 1, Math.min(HALF - 1, player.pos.x));
+  player.pos.z = Math.max(-HALF + 1, Math.min(HALF - 1, player.pos.z));
+
+  /* Kepala kamera */
+  camera.position.set(player.pos.x, player.pos.y + 1.55, player.pos.z);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  /* Mob */
   enemies.forEach(en => {
     if (en.dead) return;
     en.hit = Math.max(0, en.hit - dt);
-    const d = Math.hypot(en.x - player.x, en.y - player.y);
-    let dx = 0, dy = 0;
-    if (d < 230) { dx = (player.x - en.x) / d; dy = (player.y - en.y) / d; }
-    else { en.wander += dt; dx = Math.cos(en.wander * 0.7); dy = Math.sin(en.wander * 0.7); }
-    en.vx += (dx * en.speed - en.vx) * Math.min(1, dt * 4);
-    en.vy += (dy * en.speed - en.vy) * Math.min(1, dt * 4);
-    en.x += en.vx; en.y += en.vy;
-    en.x = Math.max(20, Math.min(WORLD_W - 20, en.x));
-    en.y = Math.max(20, Math.min(WORLD_H - 20, en.y));
-    if (Math.abs(en.vx) > 0.1) en.face = en.vx > 0 ? 1 : -1;
-    if (d < 30 && player.invuln <= 0) {
-      player.hp -= 8; player.invuln = 1.0;
+    const d = en.obj.position.distanceTo(player.pos);
+    if (d < 16) {
+      const dir = player.pos.clone().sub(en.obj.position).setY(0).normalize();
+      en.obj.position.addScaledVector(dir, en.speed * dt);
+    } else {
+      en.obj.position.x += Math.sin(G.t + en.speed * 10) * dt * 0.4;
+    }
+    en.obj.position.y = surfaceY(en.obj.position.x, en.obj.position.z) + 0.7;
+    if (en.hit > 0) en.obj.material.opacity = 0.6; else en.obj.material.opacity = 1;
+    if (d < 1.5 && player.invuln <= 0) {
+      player.hp -= 8; player.invuln = 1;
       $('vignette').classList.add('on');
       setTimeout(() => $('vignette').classList.remove('on'), 220);
       beep(140, 0.15, 'sawtooth', 0.08);
-      floaters.push({ x: player.x, y: player.y - 30, txt: '-8', t: 0.8, crit: true });
+      floatText(player.pos.x, player.pos.y + 1.6, player.pos.z, '-8');
       if (player.hp <= 0) die();
     }
   });
-  enemies = enemies.filter(en => !en.dead);
+  enemies = enemies.filter(e => !e.dead);
 
-  /* Ambil barang */
+  /* Barang */
   pickups.forEach(p => {
-    p.bob += dt * 3;
     if (p.taken) return;
-    if (Math.hypot(p.x - player.x, p.y - player.y) < 30) {
+    p.bob += dt * 3;
+    p.obj.position.y = surfaceY(p.obj.position.x, p.obj.position.z) + 0.45 + Math.sin(p.bob) * 0.08;
+    if (p.obj.position.distanceTo(player.pos) < 1.4) {
       p.taken = true; G.items++; G.score += 5;
+      scene.remove(p.obj);
       toast(p.name + ' diambil (+5)');
       beep(660, 0.09, 'sine', 0.06);
       updateQuest();
@@ -295,15 +479,9 @@ function update(dt) {
   });
   pickups = pickups.filter(p => !p.taken);
 
-  /* Floaters */
-  floaters.forEach(f => { f.t -= dt; f.y -= dt * 22; });
+  /* Floating text ke atas (visual di HUD) */
+  floaters.forEach(f => f.t -= dt);
   floaters = floaters.filter(f => f.t > 0);
-
-  /* Kamera mengikuti pemain (smooth) + clamp */
-  const tx = Math.max(0, Math.min(WORLD_W - W, player.x - W / 2));
-  const ty = Math.max(0, Math.min(WORLD_H - H, player.y - H / 2));
-  cam.x += (tx - cam.x) * Math.min(1, dt * 6);
-  cam.y += (ty - cam.y) * Math.min(1, dt * 6);
 
   updateHud();
 }
@@ -312,123 +490,20 @@ function die() {
   G.dead = true; G.running = false;
   $('death-score').textContent = G.score;
   $('death-kills').textContent = G.kills;
-  $('death-screen').classList.remove('hidden');
+  show('death-screen', true);
 }
 
-/* ---------------- Render ---------------- */
-function render() {
-  ctx.fillStyle = '#0d1420';
-  ctx.fillRect(0, 0, W, H);
-
-  /* Tanah */
-  const x0 = Math.floor(cam.x / TILE), y0 = Math.floor(cam.y / TILE);
-  const x1 = Math.ceil((cam.x + W) / TILE), y1 = Math.ceil((cam.y + H) / TILE);
-  for (let ty = y0; ty <= y1; ty++) {
-    for (let tx = x0; tx <= x1; tx++) {
-      const gx = tx * TILE - cam.x, gy = ty * TILE - cam.y;
-      const even = (tx + ty) & 1;
-      ctx.fillStyle = even ? '#12202a' : '#0f1a23';
-      ctx.fillRect(gx, gy, TILE, TILE);
-    }
-  }
-  /* Batas dunia */
-  ctx.strokeStyle = 'rgba(255,207,77,.25)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-cam.x, -cam.y, WORLD_W, WORLD_H);
-
-  /* Dekorasi */
-  decor.forEach(d => {
-    const img = tex(d.t);
-    const sx = d.x - cam.x, sy = d.y - cam.y;
-    if (sx < -60 || sy < -60 || sx > W + 60 || sy > H + 60) return;
-    if (img) ctx.drawImage(img, sx - d.s / 2, sy - d.s / 2, d.s, d.s);
-    else { ctx.fillStyle = '#33414f'; ctx.fillRect(sx - 18, sy - 18, 36, 36); }
-  });
-
-  /* Barang */
-  pickups.forEach(p => {
-    const sx = p.x - cam.x, sy = p.y - cam.y + Math.sin(p.bob) * 4;
-    if (sx < -50 || sy < -50 || sx > W + 50 || sy > H + 50) return;
-    const img = tex(p.t);
-    if (img) ctx.drawImage(img, sx - 15, sy - 15, 30, 30);
-    else { ctx.fillStyle = '#ffcf4d'; ctx.fillRect(sx - 10, sy - 10, 20, 20); }
-  });
-
-  /* Musuh */
-  enemies.forEach(en => {
-    const sx = en.x - cam.x, sy = en.y - cam.y;
-    if (sx < -60 || sy < -60 || sx > W + 60 || sy > H + 60) return;
-    const img = tex(en.t);
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.scale(en.face, 1);
-    if (img) ctx.drawImage(img, -18, -18, 36, 36);
-    else { ctx.fillStyle = '#e04a4a'; ctx.fillRect(-14, -14, 28, 28); }
-    ctx.restore();
-    if (en.hit > 0) {
-      ctx.fillStyle = 'rgba(224,74,74,.25)';
-      ctx.fillRect(sx - 18, sy - 18, 36, 36);
-    }
-    if (en.hp < en.maxhp) {
-      ctx.fillStyle = '#000'; ctx.fillRect(sx - 16, sy - 28, 32, 5);
-      ctx.fillStyle = '#e04a4a'; ctx.fillRect(sx - 16, sy - 28, 32 * (en.hp / en.maxhp), 5);
-    }
-  });
-
-  /* Pemain (flip mengikuti arah hadap) */
-  const px = player.x - cam.x, py = player.y - cam.y;
-  ctx.fillStyle = 'rgba(0,0,0,.35)';
-  ctx.beginPath(); ctx.ellipse(px, py + 26, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
-  const pImg = tex('02_green_figure');
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.scale(player.face, 1);
-  const bob = Math.sin(player.walk) * 2;
-  if (pImg) ctx.drawImage(pImg, -18, -34 + bob, 36, 68);
-  else { ctx.fillStyle = '#57d072'; ctx.fillRect(-14, -30, 28, 56); }
-  ctx.restore();
-  if (player.invuln > 0) {
-    ctx.strokeStyle = 'rgba(255,91,91,.7)';
-    ctx.strokeRect(px - 20, py - 38, 40, 76);
-  }
-
-  /* Angka damage melayang */
-  floaters.forEach(f => {
-    ctx.font = f.crit ? 'bold 16px monospace' : '13px monospace';
-    ctx.fillStyle = f.crit ? '#ff6b6b' : '#ffde59';
-    ctx.textAlign = 'center';
-    ctx.fillText(f.txt, f.x - cam.x, f.y - cam.y);
-  });
-
-  drawMinimap();
-}
-
-function drawMinimap() {
-  const mm = $('minimap'); if (!mm) return;
-  const m = mm.getContext('2d');
-  m.fillStyle = '#101820'; m.fillRect(0, 0, 128, 128);
-  const sx = 128 / WORLD_W, sy = 128 / WORLD_H;
-  pickups.forEach(p => { m.fillStyle = '#ffcf4d'; m.fillRect(p.x * sx - 1, p.y * sy - 1, 2, 2); });
-  enemies.forEach(en => { m.fillStyle = '#ff5b5b'; m.fillRect(en.x * sx - 1.5, en.y * sy - 1.5, 3, 3); });
-  m.fillStyle = '#ffffff';
-  m.beginPath();
-  m.arc(player.x * sx, player.y * sy, 2.5, 0, Math.PI * 2);
-  m.fill();
-}
-
-/* ---------------- HUD ---------------- */
+/* ================= HUD ================= */
 function updateHud() {
-  const hpPct = Math.max(0, player.hp / player.maxhp) * 100;
-  $('bar-hp').style.width = hpPct + '%';
+  $('bar-hp').style.width = Math.max(0, player.hp / player.maxhp * 100) + '%';
   $('hp-txt').textContent = Math.ceil(Math.max(0, player.hp)) + '/' + player.maxhp;
   $('bar-mp').style.width = '70%';
   $('bar-sp').style.width = (player.sprint ? 90 : 45) + '%';
   $('bar-xp').style.width = (G.score % 100) + '%';
   $('lvl-num').textContent = 1 + Math.floor(G.score / 100);
-  $('coords').textContent = Math.round(player.x) + ', ' + Math.round(player.y);
-  const biome = BIOMES[Math.floor(player.x / WORLD_W * BIOMES.length)];
+  $('coords').textContent = Math.round(player.pos.x) + ', ' + Math.round(player.pos.z) + ', ' + Math.round(player.pos.y);
+  const biome = ['Hutan', 'Rimba', 'Sabana', 'Taiga', 'Gurun'][Math.floor(smooth(player.pos.x * 0.18, player.pos.z * 0.18) * 5)];
   $('biome').textContent = biome;
-
   $('skills').querySelectorAll('.skill').forEach(el => {
     const k = el.dataset.skill;
     const cd = k === 'dash' ? player.dashCd : k === 'heal' ? player.healCd : player.shockCd;
@@ -436,7 +511,6 @@ function updateHud() {
     el.querySelector('i').style.height = (cd > 0 ? (cd / max) * 100 : 0) + '%';
   });
 }
-
 function updateQuest() {
   const q = $('quest-text');
   if (!G.questDone && G.items >= 10) {
@@ -449,10 +523,9 @@ function updateQuest() {
   }
 }
 
-/* Hotbar */
 (function buildHotbar() {
   const bar = $('hotbar');
-  const items = ['19_pickaxe','09_tnt','16_mushroom','07_slime','00_bone','08_stick','15_arrow_up','01_red_item','14_fire'];
+  const items = ['19_pickaxe', '09_tnt', '16_mushroom', '07_slime', '00_bone', '08_stick', '15_arrow_up', '01_red_item', '14_fire'];
   items.forEach((t, i) => {
     const slot = document.createElement('div');
     slot.className = 'slot' + (i === 0 ? ' sel' : '');
@@ -472,54 +545,35 @@ function updateQuest() {
   });
 })();
 
-/* ---------------- Toast & banner ---------------- */
-function toast(msg) {
-  const box = $('toasts');
-  const el = document.createElement('div');
-  el.className = 'toast'; el.textContent = msg;
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 2400);
-}
-function banner(txt) {
-  const b = $('banner');
-  b.textContent = txt; b.classList.add('on');
-  setTimeout(() => b.classList.remove('on'), 1600);
-}
-
-/* ---------------- Facecam + rekam ---------------- */
-const fc = { open: false, stream: null, recording: false, rec: null, chunks: [], mirror: false, big: false, offX: 0, offY: 0 };
+/* ================= Facecam + rekam ================= */
+const fc = { open: false, stream: null, recording: false, rec: null, chunks: [], mirror: false, big: false };
 const fcEl = $('facecam'), fcVideo = $('fc-video'), fcBadge = $('fc-rec-badge');
 
 async function toggleFacecam() {
   if (fc.open) { stopCam(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast('Facecam tidak didukung WebView/browser ini');
-    return;
+    toast('Facecam tidak didukung WebView/browser ini'); return;
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
     });
     fc.stream = stream; fc.open = true;
     fcVideo.srcObject = stream;
     fcEl.classList.remove('hidden');
     $('btn-facecam').classList.add('on');
-    toast('Facecam aktif — geser, klik ⇄ untuk mirror, dobel-klik untuk ubah ukuran');
+    toast('Facecam aktif — geser, ⇄ mirror, dobel-klik ubah ukuran');
   } catch (err) {
-    toast('Kamera ditolak/tidak tersedia: izinkan kamera saat diminta');
+    toast('Kamera ditolak/tidak tersedia — izinkan kamera saat diminta');
   }
 }
 function stopCam() {
   if (fc.recording) toggleRecord();
   if (fc.stream) { fc.stream.getTracks().forEach(t => t.stop()); fc.stream = null; }
-  fc.open = false;
-  fcVideo.srcObject = null;
+  fc.open = false; fcVideo.srcObject = null;
   fcEl.classList.add('hidden');
   $('btn-facecam').classList.remove('on');
 }
-
-/* Geser panel facecam */
 let drag = null;
 fcEl.addEventListener('pointerdown', e => {
   if (e.target.id === 'fc-mirror') return;
@@ -533,27 +587,17 @@ fcEl.addEventListener('pointermove', e => {
   fcEl.style.left = Math.max(4, drag.ox + e.clientX - drag.sx) + 'px';
   fcEl.style.top = Math.max(4, drag.oy + e.clientY - drag.sy) + 'px';
 });
-['pointerup','pointercancel'].forEach(ev => fcEl.addEventListener(ev, () => {
-  drag = null; fcEl.classList.remove('dragging');
-}));
-fcEl.addEventListener('dblclick', () => {
-  fc.big = !fc.big;
-  fcEl.classList.toggle('big', fc.big);
-});
-$('fc-mirror').addEventListener('click', e => {
-  e.stopPropagation();
-  fc.mirror = !fc.mirror;
-  fcEl.classList.toggle('mirror', fc.mirror);
-});
+['pointerup', 'pointercancel'].forEach(ev => fcEl.addEventListener(ev, () => { drag = null; fcEl.classList.remove('dragging'); }));
+fcEl.addEventListener('dblclick', () => { fc.big = !fc.big; fcEl.classList.toggle('big', fc.big); });
+$('fc-mirror').addEventListener('click', e => { e.stopPropagation(); fc.mirror = !fc.mirror; fcEl.classList.toggle('mirror', fc.mirror); });
 
 function toggleRecord() {
   if (!fc.open) { toast('Nyalakan facecam (📷 / G) dulu sebelum merekam'); return; }
   if (fc.recording) { fc.rec.stop(); return; }
   if (typeof MediaRecorder === 'undefined') { toast('Perekaman tidak tersedia di perangkat ini'); return; }
   const mime = ['video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-  try {
-    fc.rec = new MediaRecorder(fc.stream, mime ? { mimeType: mime } : undefined);
-  } catch (e) { toast('Perekaman gagal dimulai'); return; }
+  try { fc.rec = new MediaRecorder(fc.stream, mime ? { mimeType: mime } : undefined); }
+  catch (e) { toast('Perekaman gagal dimulai'); return; }
   fc.chunks = [];
   fc.rec.ondataavailable = e => { if (e.data && e.data.size) fc.chunks.push(e.data); };
   fc.rec.onstop = async () => {
@@ -564,12 +608,11 @@ function toggleRecord() {
     const url = URL.createObjectURL(blob);
     $('rec-video').src = url;
     $('rec-download').href = url;
-    $('rec-screen').classList.remove('hidden');
-    /* Di APK: serahkan byte ke MainActivity agar tersimpan ke Movies/ROB */
+    show('rec-screen', true);
     try {
       const buf = await blob.arrayBuffer();
       if (window.RobBridge && RobBridge.saveWebm) RobBridge.saveWebm(new Uint8Array(buf));
-    } catch (e) { /* di browser cukup pakai tombol Simpan Video */ }
+    } catch (e) {}
   };
   fc.rec.start(250);
   fc.recording = true;
@@ -578,38 +621,36 @@ function toggleRecord() {
   toast('Merekam… tekan ⏺ lagi untuk berhenti');
 }
 
-/* Hook tombol HUD */
+/* ================= Hook UI ================= */
 $('btn-facecam').addEventListener('click', toggleFacecam);
 $('btn-rec').addEventListener('click', toggleRecord);
 $('btn-menu').addEventListener('click', togglePause);
 $('btn-resume').addEventListener('click', togglePause);
-$('rec-close').addEventListener('click', () => $('rec-screen').classList.add('hidden'));
+$('rec-close').addEventListener('click', () => show('rec-screen', false));
 $('btn-inv').addEventListener('click', toggleInv);
-$('btn-inv-close').addEventListener('click', () => $('inv-screen').classList.add('hidden'));
+$('btn-inv-close').addEventListener('click', () => show('inv-screen', false));
 document.querySelectorAll('#skills .skill').forEach(el => {
   el.addEventListener('click', () => {
     const k = el.dataset.skill;
     if (k === 'dash') doDash(); else if (k === 'heal') doHeal(); else doShock();
   });
 });
-
 function togglePause() {
   if (!G.running && !G.dead) return;
-  const scr = $('pause-screen');
-  const open = scr.classList.contains('hidden');
-  scr.classList.toggle('hidden', !open);
+  const open = $('pause-screen').classList.contains('hidden');
+  show('pause-screen', open);
   G.running = open;
 }
 function toggleInv() {
-  const scr = $('inv-screen');
-  const open = scr.classList.contains('hidden');
-  scr.classList.toggle('hidden', !open);
+  const open = $('inv-screen').classList.contains('hidden');
+  show('inv-screen', open);
   if (open) {
     $('inv-grid').innerHTML = '';
-    PICKUP_DEFS.forEach(d => {
+    const pTex = [['16_mushroom', 'Jamur'], ['00_bone', 'Tulang'], ['19_pickaxe', 'Beliung'], ['08_stick', 'Tongkat']];
+    pTex.forEach(d => {
       const el = document.createElement('div'); el.className = 'ig';
       const img = document.createElement('img'); img.src = 'textures/' + d[0] + '.jpg';
-      const n = document.createElement('span'); n.className = 'n'; n.textContent = '×' + Math.floor(Math.random() * 3);
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = '×1';
       el.appendChild(img); el.appendChild(n);
       $('inv-grid').appendChild(el);
     });
@@ -621,28 +662,30 @@ function toggleInv() {
   }
 }
 
-/* ---------------- Layar mulai / simpan ---------------- */
-function show(el, on) { $(el).classList.toggle('hidden', !on); }
+/* ================= Layar & simpan ================= */
 function startGame(load) {
+  let restored = false;
   if (load) {
     try {
       const s = JSON.parse(localStorage.getItem('rob_save') || 'null');
       if (s) {
-        player.x = s.x; player.y = s.y; player.hp = s.hp;
-        G.score = s.score || 0; G.kills = s.kills || 0; G.items = s.items || 0;
+        player.pos.set(s.x, s.y, s.z); player.yaw = s.yaw || 0;
+        player.hp = s.hp; G.score = s.score || 0; G.kills = s.kills || 0; G.items = s.items || 0;
+        restored = true;
       }
     } catch (e) {}
   }
+  if (!restored) respawn();
   show('start-screen', false);
   show('pause-screen', false);
   show('death-screen', false);
   $('hud').classList.remove('hidden');
   if (matchMedia('(pointer:coarse)').matches) $('touch').classList.remove('hidden');
   G.dead = false; G.running = true;
-  banner('ROB · Realm of Blocks');
+  banner('ROB · Realm of Blocks 3D');
   updateQuest();
 }
-$('btn-new').addEventListener('click', () => { seedWorld(); Object.assign(player, { x: 260, y: 300, hp: 100 }); G.score = 0; G.kills = 0; G.items = 0; G.questDone = false; startGame(false); });
+$('btn-new').addEventListener('click', () => { G.score = 0; G.kills = 0; G.items = 0; G.questDone = false; startGame(false); });
 $('btn-continue').addEventListener('click', () => startGame(true));
 $('btn-howto').addEventListener('click', () => $('howto').classList.toggle('hidden'));
 $('btn-credits').addEventListener('click', () => $('credits').classList.toggle('hidden'));
@@ -655,17 +698,18 @@ $('btn-quit').addEventListener('click', () => {
 });
 $('btn-save').addEventListener('click', () => {
   localStorage.setItem('rob_save', JSON.stringify({
-    x: player.x, y: player.y, hp: player.hp, score: G.score, kills: G.kills, items: G.items
+    x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw,
+    hp: player.hp, score: G.score, kills: G.kills, items: G.items
   }));
   toast('Permainan disimpan');
 });
 $('btn-respawn').addEventListener('click', () => {
-  player.hp = player.maxhp; player.x = 260; player.y = 300; player.invuln = 1;
+  respawn();
   show('death-screen', false);
   G.dead = false; G.running = true;
 });
 
-/* ---------------- Loading ---------------- */
+/* ================= Loading ================= */
 let prog = 0;
 const loadTimer = setInterval(() => {
   prog += Math.random() * 18;
@@ -676,15 +720,17 @@ const loadTimer = setInterval(() => {
   $('load-fill').style.width = prog + '%';
 }, 120);
 
-/* ---------------- Loop utama ---------------- */
+/* ================= Loop ================= */
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  if (!renderer) return;
   if (G.running && !G.dead) update(dt);
-  render();
+  renderer.render(scene, camera);
 }
+initThree();
 requestAnimationFrame(frame);
 
 })();
