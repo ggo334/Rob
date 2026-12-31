@@ -33,7 +33,7 @@ Rob/
 │     │  ├─ index.html              # HUD + layar menu/jeda/mati/rekam
 │     │  ├─ style.css / game.css
 │     │  ├─ lib/three.min.js        # Three.js r160 bundle lokal (offline)
-│     │  ├─ game.js                 # scene 3D, fisika, kamera, facecam, mob
+│     │  ├─ game.js                 # scene 3D, fisika, kamera, facecam, tas/barang
 │     │  └─ textures/*.jpg          # 20 tekstur piksel
 │     └─ res/                       # tema, ikon, string
 ├─ textures/                        # salinan mentah aset tekstur
@@ -49,7 +49,9 @@ Rob/
 | Lihat sekitar | drag mouse / klik-seret | drag area kanan layar |
 | Tambang blok | klik kiri | tombol 🔫 |
 | Taruh blok | klik kanan | tombol ＋ |
-| Lompat / dash | `Q` / `Space` | tombol ⤒ |
+| Lompat | `Space` | tombol ▲ Lompat |
+| Dash cepat | `Q` | tap ikon Q |
+| Tas / ganti item | `I` | tombol 🎒 |
 | Pulih HP | `R` | tap ikon R |
 | Gelombang | `V` | tap ikon V |
 | Lari | `Shift` | tombol » |

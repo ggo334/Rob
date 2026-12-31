@@ -106,8 +106,10 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#07090d;
 #touch-buttons{position:absolute;right:16px;bottom:92px;display:grid;grid-template-columns:repeat(2,64px);
   grid-template-rows:repeat(2,64px);gap:10px;pointer-events:auto}
 .tb{width:64px;height:64px;border-radius:50%;background:rgba(20,26,36,.82);border:2px solid rgba(255,255,255,.2);
-  color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+  color:#fff;font-size:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;backdrop-filter:blur(4px)}
+.tb small{font-size:8px;line-height:1;opacity:.78;letter-spacing:.5px}
 .tb.big{width:76px;height:76px;margin:-6px;background:rgba(224,74,74,.72);border-color:rgba(255,255,255,.4);font-size:26px}
+.tb.big small{font-size:8px}
 .tb:active{transform:scale(.92);background:rgba(255,207,77,.5)}
 
 /* ---------------- FACE CAM ---------------- */

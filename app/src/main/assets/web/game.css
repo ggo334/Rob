@@ -11,6 +11,9 @@
 #facecam.mirror video { transform: scaleX(-1); }
 #quest-track .q.done { color: #7ef08c; text-decoration: line-through; opacity: .7; }
 #inv-grid .ig img { width: 28px; height: 28px; image-rendering: pixelated; }
+#inv-grid .ig.on { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,207,77,.45); }
+.inv-h { grid-column: 1 / -1; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #8d99ab; margin: 8px 0 2px; }
+#inv-grid .hint { grid-column: 1 / -1; }
 #craft-list .stat-row {
   display: flex; justify-content: space-between; font-size: 12px;
   padding: 6px 8px; background: rgba(255,255,255,.04); border-radius: 8px;

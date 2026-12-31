@@ -61,9 +61,9 @@ function dbg(msg) {
   dbgBox.textContent += msg + '\n';
 }
 window.addEventListener('error', e => {
-  const msg = e.message || '';
-  /* Android WebView menutup detail error lintas-file dengan pesan kosong "Script error." — abaikan yang tanpa lokasi */
-  if (msg === 'Script error.' && !e.filename && !(e.error && e.error.stack)) return;
+  const msg = (e.message || '').trim();
+  /* Android WebView menutup detail error lintas-file dengan pesan kosong "Script error." — abaikan total */
+  if (!msg || msg === 'Script error.') return;
   const st = e.error && e.error.stack ? ' | ' + String(e.error.stack).split('\n').slice(0, 2).join(' ') : '';
   dbg('JS: ' + msg + ' @ ' + (e.filename || '') + ':' + (e.lineno || '') + st);
 });
@@ -240,7 +240,7 @@ function surfaceY(x, z) {
 const G = { running: false, dead: false, score: 0, kills: 0, items: 0, questDone: false, t: 0 };
 let selBlock = 'stone'; /* balok aktif dari hotbar untuk tombol ＋ */
 let selWeapon = 'pick_steel'; /* senjata/alat aktif dari hotbar */
-let meleeCd = 0, arrowCd = 0;
+let meleeCd = 0, arrowCd = 0, jumpCd = 0, dashT = 0;
 const WEAPONS = {
   pick_steel:   { kind: 'tool',  dmg: 0,  label: 'Beliung Baja' },
   sword_wood:   { kind: 'sword', dmg: 9,  label: 'Pedang Kayu' },
@@ -251,6 +251,50 @@ const WEAPONS = {
   sword_diamond:{ kind: 'sword', dmg: 46, label: 'Pedang Berlian' },
   bow:          { kind: 'bow',   dmg: 18, label: 'Busur Panah' }
 };
+
+/* ================= Tas (inventory) & barang ================= */
+const BLOCK_INFO = {
+  stone:  ['lu_stone',  'Batu'],
+  dirt:   ['lu_dirt',   'Tanah'],
+  wood:   ['lu_planks', 'Kayu'],
+  leaves: ['lu_leaves', 'Daun'],
+  sand:   ['lu_sand',   'Pasir'],
+  brick:  ['lu_brick',  'Batu Bata'],
+  mese:   ['lu_mese',   'Kristal Mese']
+};
+const WEAPON_INFO = {
+  pick_steel:   ['lu_pick_steel',    'Beliung Baja'],
+  sword_wood:   ['lu_sword_wood',    'Pedang Kayu'],
+  sword_stone:  ['lu_sword_stone',   'Pedang Batu'],
+  sword_bronze: ['lu_sword_bronze',  'Pedang Perunggu'],
+  sword_steel:  ['lu_sword_steel',   'Pedang Baja'],
+  sword_mese:   ['lu_sword_mese',    'Pedang Mese'],
+  sword_diamond:['lu_sword_diamond', 'Pedang Berlian'],
+  bow:          ['15_arrow_up',     'Busur Panah', 'jpg']
+};
+const ORE_INFO = {
+  lu_coal:         ['coal',         'Bata Bara'],
+  lu_iron:         ['iron',         'Bijih Besi'],
+  lu_diamond:      ['diamond',      'Berlian'],
+  lu_mese_crystal: ['mese_crystal', 'Kristal Mese'],
+  lu_stick:        ['stick',        'Tongkat'],
+  lu_clay:         ['clay',         'Tanah Liat'],
+  lu_bronze:       ['bronze',       'Perunggu']
+};
+function resetBag() {
+  return {
+    stone: 16, dirt: 16, wood: 16, leaves: 12, sand: 12, brick: 8, mese: 4, apple: 3,
+    coal: 0, iron: 0, diamond: 0, mese_crystal: 0, stick: 0, clay: 0, bronze: 0,
+    pick_steel: 1, sword_wood: 1, sword_stone: 1, sword_bronze: 1,
+    sword_steel: 1, sword_mese: 1, sword_diamond: 1, bow: 1
+  };
+}
+let bag = resetBag();
+function bagKeyForPool(pool) {
+  for (const k in BLOCK_INFO) if (pools[k] === pool) return k;
+  return null;
+}
+
 const player = {
   pos: new THREE.Vector3(0, 0, 0),
   vel: new THREE.Vector3(),
@@ -295,7 +339,8 @@ window.addEventListener('keyup', e => {
   if (k === 'sprint') player.sprint = false;
 });
 function onPress(k) {
-  if (k === 'jump' || k === 'dash') doDash();
+  if (k === 'jump') doJump();
+  else if (k === 'dash') doDash();
   else if (k === 'heal') doHeal();
   else if (k === 'shock') doShock();
   else if (k === 'face') toggleFacecam();
@@ -364,17 +409,22 @@ function hold(id, down, up) {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev =>
     el.addEventListener(ev, () => { el.classList.remove('on'); up && up(); }));
 }
-hold('tb-jump', doDash);
+hold('tb-jump', doJump);
 hold('tb-fire', fireAction);
 hold('tb-place', placeBlock);
 hold('tb-sprint', () => player.sprint = true, () => player.sprint = false);
 
 /* ================= Aksi ================= */
-function doDash() {
-  if (player.dashCd > 0 || !G.running) return;
+function doJump() {
+  if (!G.running || G.dead || jumpCd > 0) return;
   if (!player.onGround) return;
-  player.dashCd = 1.2;
-  player.vel.y = 7.6; player.onGround = false;
+  jumpCd = 0.28;
+  player.vel.y = 7.4; player.onGround = false;
+  beep(420, 0.08, 'square', 0.04);
+}
+function doDash() {
+  if (player.dashCd > 0 || !G.running || G.dead) return;
+  player.dashCd = 1.2; player.dashT = 0.22;
   beep(520, 0.09, 'square', 0.05);
 }
 function doHeal() {
@@ -388,10 +438,6 @@ function doShock() {
   if (player.shockCd > 0 || !G.running) return;
   player.shockCd = 4;
   beep(180, 0.25, 'sawtooth', 0.08);
-  enemies.forEach(en => {
-    if (en.hp <= 0) return;
-    if (en.pos.distanceTo(player.pos) < 7) damageEnemy(en, 20);
-  });
   toast('Gelombang kejut!');
 }
 
@@ -414,6 +460,9 @@ function breakBlock() {
   const rec = pool.rec[hit.instanceId];
   if (!rec || !rec.used) return;
   hideBlock(pool, hit.instanceId);
+  const bk = bagKeyForPool(pool);
+  if (bk) bag[bk] = (bag[bk] || 0) + 1;
+  else if (pool === pools.top) bag.dirt = (bag.dirt || 0) + 1;
   if (rec.y === (colH.get(key(rec.x, rec.z)) | 0) - 1) colH.set(key(rec.x, rec.z), Math.max(1, (colH.get(key(rec.x, rec.z)) | 0) - 1));
   if (pool === pools.leaves) sfx('leaves');
   else if (pool === pools.wood) sfx('wood');
@@ -434,8 +483,11 @@ function placeBlock() {
   const dx = x - player.pos.x, dz = z - player.pos.z;
   if (Math.abs(dx) < 0.9 && Math.abs(dz) < 0.9 && y >= player.pos.y - 1 && y <= player.pos.y + 2) return;
   const pool = pools[selBlock] || pools.stone;
+  const bk = bagKeyForPool(pool);
+  if (bk && !(bag[bk] > 0)) { toast('Stok ' + BLOCK_INFO[bk][1] + ' habis — gali atau ambil barang dulu'); return; }
   const id = showBlock(pool, x, y, z);
   if (id < 0) { toast('Persediaan balok penuh di dunia ini'); return; }
+  if (bk) { bag[bk]--; renderHotbar(); }
   sfx('place');
 }
 
@@ -452,21 +504,10 @@ function meleeAttack(dmg) {
   meleeCd = 0.35;
   handSwing = 0.18;
   sfx('wood');
-  let best = null, bd = 4.6;
-  enemies.forEach(en => {
-    if (en.dead) return;
-    const d = en.obj.position.distanceTo(player.pos);
-    if (d < bd) { bd = d; best = en; }
-  });
-  if (best) {
-    damageEnemy(best, dmg);
-    const dir = best.obj.position.clone().sub(player.pos).setY(0).normalize();
-    best.obj.position.addScaledVector(dir, 0.7);
-  } else {
-    breakBlock(); /* tidak ada mob: pakai sebagai beliung */
-  }
+  /* tanpa monster: ayunan senjata tetap bisa menambang balok di depan dekat */
+  const hit = castBlock();
+  if (hit && hit.distance <= 4.6) breakBlock();
 }
-let arrows = [];
 function shootArrow() {
   if (arrowCd > 0) return;
   arrowCd = 0.55;
@@ -478,16 +519,19 @@ function shootArrow() {
   arrows.push({ obj: s, vel: dir.clone().multiplyScalar(17), life: 2.4 });
   sfx('stone');
 }
-function eatFood(it) {
+function eatFood(key, label) {
   if (!G.running) return;
+  if (!(bag[key] > 0)) { toast(label + ' habis — cari apel yang melayang di dunia'); return; }
   if (player.hp >= player.maxhp) { toast('HP sudah penuh'); return; }
+  bag[key]--;
   player.hp = Math.min(player.maxhp, player.hp + 20);
-  toast(it.label + ' dimakan (+20 HP)');
+  toast(label + ' dimakan (+20 HP)');
   sfx('pickup');
+  renderHotbar();
 }
 
-/* ================= Mob & barang ================= */
-let enemies = [], pickups = [], floaters = [];
+/* ================= Barang & panah ================= */
+let pickups = [], floaters = [], arrows = [];
 function makeSprite(texName, scale, fallbackHex) {
   const mat = new THREE.SpriteMaterial({ color: fallbackHex, transparent: true, depthWrite: false });
   loadTex(texName, t => { mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; });
@@ -495,41 +539,7 @@ function makeSprite(texName, scale, fallbackHex) {
   s.scale.set(scale, scale, 1);
   return s;
 }
-const ENEMY_TEX = [
-  ['lu_coal', 'Golem Bara', 0x4a4a4a, 20, 1.35, 1.00],
-  ['lu_iron', 'Golem Besi', 0xb08a6a, 32, 1.05, 1.15],
-  ['lu_mese_crystal', 'Penjaga Mese', 0x66e0c8, 48, 0.85, 1.30],
-  ['lu_diamond', 'Hantu Berlian', 0x7fd8e8, 60, 1.25, 1.25]
-];
-function makeEnemy(def, x, z) {
-  const [tn, label, col, hp, sp, sc] = def;
-  const s = makeSprite(tn, sc, col);
-  s.position.set(x, surfaceY(x, z) + 0.7, z);
-  const bgMat = new THREE.SpriteMaterial({ color: 0x1a1a1a, transparent: true, depthWrite: false, opacity: 0.85 });
-  const fgMat = new THREE.SpriteMaterial({ color: 0xff5050, transparent: true, depthWrite: false });
-  const bgS = new THREE.Sprite(bgMat); bgS.scale.set(0.95, 0.10, 1);
-  const fgS = new THREE.Sprite(fgMat); fgS.center.set(0, 0.5); fgS.scale.set(0.88, 0.06, 1); fgS.position.x = -0.44;
-  const bar = new THREE.Group(); bar.add(bgS); bar.add(fgS); bar.position.y = sc * 0.75 + 0.28;
-  s.add(bar);
-  scene.add(s);
-  enemies.push({ obj: s, hp, maxHp: hp, speed: sp + Math.random() * 0.25, hit: 0, dead: false, name: label, barFg: fgS });
-}
-function spawnEnemyNear() {
-  const def = ENEMY_TEX[Math.floor(Math.random() * ENEMY_TEX.length)];
-  const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 10;
-  let x = Math.round(player.pos.x + Math.cos(a) * r);
-  let z = Math.round(player.pos.z + Math.sin(a) * r);
-  x = Math.max(-HALF + 2, Math.min(HALF - 2, x));
-  z = Math.max(-HALF + 2, Math.min(HALF - 2, z));
-  makeEnemy(def, x, z);
-}
 function spawnEntities() {
-  for (let i = 0; i < 14; i++) {
-    const def = ENEMY_TEX[i % ENEMY_TEX.length];
-    const a = hash(i, 31) * Math.PI * 2;
-    const r = 6 + hash(i, 32) * 18;
-    makeEnemy(def, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
-  }
   const pTex = [
     ['lu_apple', 'Apel', 0xe05545], ['lu_coal', 'Bata Bara', 0x4a4a4a],
     ['lu_iron', 'Bijih Besi', 0xb08a6a], ['lu_diamond', 'Berlian', 0x7fd8e8],
@@ -542,18 +552,7 @@ function spawnEntities() {
     const x = (hash(i, 21) - 0.5) * 36, z = (hash(i, 22) - 0.5) * 36;
     s.position.set(x, surfaceY(x, z) + 0.45, z);
     scene.add(s);
-    pickups.push({ obj: s, name: label, taken: false, bob: hash(i, 23) * 6.28 });
-  }
-}
-function damageEnemy(en, dmg) {
-  en.hp -= dmg; en.hit = 0.25;
-  if (en.barFg) en.barFg.scale.x = 0.88 * Math.max(0, en.hp / en.maxHp);
-  floatText(en.obj.position.x, en.obj.position.y + 0.8, en.obj.position.z, String(dmg));
-  if (en.hp <= 0) {
-    en.dead = true; G.kills++; G.score += 10 + Math.floor(en.maxHp / 10);
-    scene.remove(en.obj);
-    toast(en.name + ' dikalahkan (+' + (10 + Math.floor(en.maxHp / 10)) + ')');
-    beep(520, 0.12, 'triangle', 0.06);
+    pickups.push({ obj: s, tex: tn, name: label, taken: false, bob: hash(i, 23) * 6.28 });
   }
 }
 function floatText(x, y, z, txt) {
@@ -561,7 +560,7 @@ function floatText(x, y, z, txt) {
 }
 
 /* Tangan senjata first-person (model di kamera) */
-let hand = null, handMat = null, handSwing = 0, handBob = 0, enemyTimer = 0;
+let hand = null, handMat = null, handSwing = 0, handBob = 0;
 const HAND_TEX = {
   pick_steel: 'lu_pick_steel', sword_wood: 'lu_sword_wood', sword_stone: 'lu_sword_stone',
   sword_bronze: 'lu_sword_bronze', sword_steel: 'lu_sword_steel', sword_mese: 'lu_sword_mese',
@@ -607,6 +606,9 @@ function update(dt) {
   const speed = player.sprint ? 6.2 : 4.2;
   player.vel.x = wish.x * speed;
   player.vel.z = wish.z * speed;
+  player.dashT = Math.max(0, player.dashT - dt);
+  if (player.dashT > 0) { player.vel.x += wish.x * 9; player.vel.z += wish.z * 9; }
+  jumpCd = Math.max(0, jumpCd - dt);
 
   /* Gravitasi & lompat */
   player.vel.y -= 22 * dt;
@@ -638,34 +640,6 @@ function update(dt) {
     hand.rotation.x = handSwing > 0 ? -0.95 * (handSwing / 0.18) : 0;
   }
 
-  /* Mob */
-  enemies.forEach(en => {
-    if (en.dead) return;
-    en.hit = Math.max(0, en.hit - dt);
-    const d = en.obj.position.distanceTo(player.pos);
-    if (d < 16) {
-      const dir = player.pos.clone().sub(en.obj.position).setY(0).normalize();
-      en.obj.position.addScaledVector(dir, en.speed * dt);
-    } else {
-      en.obj.position.x += Math.sin(G.t + en.speed * 10) * dt * 0.4;
-    }
-    en.obj.position.y = surfaceY(en.obj.position.x, en.obj.position.z) + 0.7;
-    if (en.hit > 0) en.obj.material.opacity = 0.6; else en.obj.material.opacity = 1;
-    if (d < 1.5 && player.invuln <= 0) {
-      player.hp -= 8; player.invuln = 1;
-      $('vignette').classList.add('on');
-      setTimeout(() => $('vignette').classList.remove('on'), 220);
-      sfx('hurt');
-      floatText(player.pos.x, player.pos.y + 1.6, player.pos.z, '-8');
-      if (player.hp <= 0) die();
-    }
-  });
-  enemies = enemies.filter(e => !e.dead);
-  if (G.running && enemies.length < 9 && G.t - enemyTimer > 3) {
-    enemyTimer = G.t;
-    spawnEnemyNear();
-  }
-
   /* Barang */
   pickups.forEach(p => {
     if (p.taken) return;
@@ -673,6 +647,8 @@ function update(dt) {
     p.obj.position.y = surfaceY(p.obj.position.x, p.obj.position.z) + 0.45 + Math.sin(p.bob) * 0.08;
     if (p.obj.position.distanceTo(player.pos) < 1.4) {
       p.taken = true; G.items++; G.score += 5;
+      if (p.tex === 'lu_apple') bag.apple = (bag.apple || 0) + 1;
+      else if (ORE_INFO[p.tex]) { const ok = ORE_INFO[p.tex][0]; bag[ok] = (bag[ok] || 0) + 1; }
       scene.remove(p.obj);
       toast(p.name + ' diambil (+5)');
       sfx('pickup');
@@ -686,8 +662,6 @@ function update(dt) {
     a.vel.y -= 6 * dt;
     a.obj.position.addScaledVector(a.vel, dt);
     a.life -= dt;
-    const hit = enemies.find(en => !en.dead && en.obj.position.distanceTo(a.obj.position) < 1.25);
-    if (hit) { damageEnemy(hit, WEAPONS.bow.dmg); scene.remove(a.obj); a.life = 0; }
     if (a.life <= 0) scene.remove(a.obj);
   });
   arrows = arrows.filter(a => a.life > 0);
@@ -702,7 +676,7 @@ function update(dt) {
 function die() {
   G.dead = true; G.running = false;
   $('death-score').textContent = G.score;
-  $('death-kills').textContent = G.kills;
+  $('death-items').textContent = G.items;
   show('death-screen', true);
 }
 
@@ -736,41 +710,57 @@ function updateQuest() {
   }
 }
 
-(function buildHotbar() {
+function renderHotbar() {
   const bar = $('hotbar');
-  const items = [
-    { f: 'lu_pick_steel', e: 'png', label: 'Beliung Baja', kind: 'tool', weapon: 'pick_steel' },
-    { f: 'lu_sword_wood', e: 'png', label: 'Pedang Kayu', kind: 'weapon', weapon: 'sword_wood' },
-    { f: 'lu_sword_stone', e: 'png', label: 'Pedang Batu', kind: 'weapon', weapon: 'sword_stone' },
-    { f: 'lu_sword_bronze', e: 'png', label: 'Pedang Perunggu', kind: 'weapon', weapon: 'sword_bronze' },
-    { f: 'lu_sword_steel', e: 'png', label: 'Pedang Baja', kind: 'weapon', weapon: 'sword_steel' },
-    { f: 'lu_sword_mese', e: 'png', label: 'Pedang Mese', kind: 'weapon', weapon: 'sword_mese' },
-    { f: '15_arrow_up', e: 'jpg', label: 'Busur Panah', kind: 'weapon', weapon: 'bow' },
-    { f: 'lu_apple', e: 'png', label: 'Apel (+20 HP)', kind: 'food' },
-    { f: 'lu_planks', e: 'png', label: 'Balok Kayu (＋)', kind: 'block', block: 'wood' }
+  bar.innerHTML = '';
+  const defs = [
+    { key: 'pick_steel', kind: 'tool' },
+    { key: 'sword_wood', kind: 'weapon' },
+    { key: 'sword_stone', kind: 'weapon' },
+    { key: 'sword_bronze', kind: 'weapon' },
+    { key: 'sword_steel', kind: 'weapon' },
+    { key: 'sword_mese', kind: 'weapon' },
+    { key: 'bow', kind: 'weapon' },
+    { key: 'apple', kind: 'food' },
+    { key: selBlock, kind: 'block' }
   ];
-  items.forEach((it, i) => {
+  defs.forEach((d, i) => {
+    let icon, ext = 'png', label, count = null, active = false;
+    if (d.kind === 'weapon' || d.kind === 'tool') {
+      const info = WEAPON_INFO[d.key]; icon = info[0]; ext = info[2] || 'png'; label = info[1];
+      active = selWeapon === d.key;
+    } else if (d.kind === 'food') {
+      icon = 'lu_apple'; label = 'Apel (+20 HP)'; count = bag.apple || 0;
+    } else {
+      const info = BLOCK_INFO[d.key] || BLOCK_INFO.stone; icon = info[0]; label = info[1] + ' (＋)';
+      count = bag[d.key] || 0; active = true;
+    }
     const slot = document.createElement('div');
-    slot.className = 'slot' + (i === 0 ? ' sel' : '');
+    slot.className = 'slot' + (active ? ' sel' : '');
     const img = document.createElement('img');
-    img.src = 'textures/' + it.f + '.' + it.e; img.alt = it.label;
-    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    img.src = 'textures/' + icon + '.' + ext; img.alt = label;
+    const n = document.createElement('span'); n.className = 'n';
+    n.textContent = count !== null ? count : (i + 1);
     slot.appendChild(img); slot.appendChild(n);
     slot.addEventListener('click', () => {
-      bar.querySelectorAll('.slot').forEach(s => s.classList.remove('sel'));
-      slot.classList.add('sel');
       let extra = '';
-      if (it.kind === 'weapon' || it.kind === 'tool') { selWeapon = it.weapon; updateHandTexture(); extra = ' · tekan 🔫 untuk pakai'; }
-      else if (it.kind === 'block') { selBlock = it.block; extra = ' · tekan ＋ untuk pasang'; }
-      else if (it.kind === 'food') { eatFood(it); }
+      if (d.kind === 'weapon' || d.kind === 'tool') {
+        selWeapon = d.key; updateHandTexture(); extra = ' · tekan 🔫 untuk pakai';
+      } else if (d.kind === 'food') {
+        eatFood('apple', 'Apel');
+      } else {
+        extra = ' · tekan ＋ untuk pasang';
+      }
       const lab = $('slot-label');
-      lab.textContent = it.label + extra;
+      lab.textContent = label + extra;
       lab.classList.add('show');
       setTimeout(() => lab.classList.remove('show'), 900);
+      renderHotbar();
     });
     bar.appendChild(slot);
   });
-})();
+}
+renderHotbar();
 
 /* ================= Facecam + rekam ================= */
 const fc = { open: false, stream: null, recording: false, rec: null, chunks: [], mirror: false, big: false };
@@ -883,26 +873,56 @@ function togglePause() {
 function toggleInv() {
   const open = $('inv-screen').classList.contains('hidden');
   show('inv-screen', open);
-  if (open) {
-    $('inv-grid').innerHTML = '';
-    const pTex = [
-      ['lu_apple', 'Apel'], ['lu_coal', 'Bara'], ['lu_iron', 'Besi'],
-      ['lu_bronze', 'Perunggu'], ['lu_diamond', 'Berlian'], ['lu_mese_crystal', 'Mese'],
-      ['lu_sword_steel', 'Pedang Baja'], ['lu_pick_steel', 'Beliung']
-    ];
-    pTex.forEach(d => {
-      const el = document.createElement('div'); el.className = 'ig';
-      const img = document.createElement('img'); img.src = 'textures/' + d[0] + '.png';
-      const n = document.createElement('span'); n.className = 'n'; n.textContent = '×1';
-      el.appendChild(img); el.appendChild(n);
-      $('inv-grid').appendChild(el);
+  if (!open) return;
+  const grid = $('inv-grid');
+  grid.innerHTML = '';
+  const head = t => { const h = document.createElement('h3'); h.className = 'inv-h'; h.textContent = t; grid.appendChild(h); };
+  const cell = (icon, ext, label, count, active, onTap) => {
+    const el = document.createElement('div');
+    el.className = 'ig' + (active ? ' on' : '');
+    const img = document.createElement('img'); img.src = 'textures/' + icon + '.' + ext; img.alt = label;
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = count > 0 ? '×' + count : '';
+    el.appendChild(img); el.appendChild(n); el.title = label;
+    el.addEventListener('click', () => { onTap(); renderHotbar(); });
+    grid.appendChild(el);
+  };
+  head('Senjata & Alat — ketuk untuk memakai');
+  for (const k in WEAPON_INFO) {
+    if (!(bag[k] > 0)) continue;
+    const info = WEAPON_INFO[k];
+    cell(info[0], info[2] || 'png', info[1], bag[k], selWeapon === k, () => {
+      selWeapon = k; updateHandTexture(); toast(info[1] + ' dipakai — tekan 🔫');
     });
-    $('craft-list').innerHTML =
-      '<div class="stat-row"><span>Skor</span><b>' + G.score + '</b></div>' +
-      '<div class="stat-row"><span>Barang</span><b>' + G.items + '</b></div>' +
-      '<div class="stat-row"><span>Mob dikalahkan</span><b>' + G.kills + '</b></div>' +
-      '<div class="stat-row"><span>Level</span><b>' + (1 + Math.floor(G.score / 100)) + '</b></div>';
   }
+  head('Balok — ketuk lalu tekan ＋ untuk memasang');
+  for (const k in BLOCK_INFO) {
+    if (!(bag[k] > 0)) continue;
+    cell(BLOCK_INFO[k][0], 'png', BLOCK_INFO[k][1], bag[k], selBlock === k, () => {
+      selBlock = k; toast(BLOCK_INFO[k][1] + ' dipilih untuk ＋');
+    });
+  }
+  head('Makanan');
+  cell('lu_apple', 'png', 'Apel (+20 HP)', bag.apple || 0, false, () => eatFood('apple', 'Apel'));
+  head('Hasil Tambang');
+  let oreAny = false;
+  for (const t in ORE_INFO) {
+    const ok = ORE_INFO[t][0];
+    if (!(bag[ok] > 0)) continue;
+    oreAny = true;
+    cell(t, 'png', ORE_INFO[t][1], bag[ok], false, () => toast(ORE_INFO[t][1] + ' sudah terkumpul'));
+  }
+  if (!oreAny) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'Belum ada tambang — dekati benda melayang di tanah untuk mengambilnya.';
+    grid.appendChild(p);
+  }
+  $('craft-list').innerHTML =
+    '<div class="stat-row"><span>Skor</span><b>' + G.score + '</b></div>' +
+    '<div class="stat-row"><span>Barang terkumpul</span><b>' + G.items + '</b></div>' +
+    '<div class="stat-row"><span>Balok tersisa</span><b>' +
+      Object.keys(BLOCK_INFO).reduce((a, k) => a + (bag[k] || 0), 0) + '</b></div>' +
+    '<div class="stat-row"><span>Level</span><b>' + (1 + Math.floor(G.score / 100)) + '</b></div>';
 }
 
 /* ================= Layar & simpan ================= */
@@ -913,7 +933,10 @@ function startGame(load) {
       const s = JSON.parse(localStorage.getItem('rob_save') || 'null');
       if (s) {
         player.pos.set(s.x, s.y, s.z); player.yaw = s.yaw || 0;
-        player.hp = s.hp; G.score = s.score || 0; G.kills = s.kills || 0; G.items = s.items || 0;
+        player.hp = s.hp; G.score = s.score || 0; G.items = s.items || 0;
+        if (s.bag) Object.assign(bag, s.bag);
+        if (s.selBlock) selBlock = s.selBlock;
+        if (s.selWeapon) selWeapon = s.selWeapon;
         restored = true;
       }
     } catch (e) {}
@@ -928,7 +951,12 @@ function startGame(load) {
   banner('ROB · Realm of Blocks 3D');
   updateQuest();
 }
-$('btn-new').addEventListener('click', () => { G.score = 0; G.kills = 0; G.items = 0; G.questDone = false; startGame(false); });
+$('btn-new').addEventListener('click', () => {
+  G.score = 0; G.items = 0; G.questDone = false;
+  bag = resetBag(); selWeapon = 'pick_steel'; selBlock = 'stone';
+  renderHotbar(); updateHandTexture();
+  startGame(false);
+});
 $('btn-continue').addEventListener('click', () => startGame(true));
 $('btn-howto').addEventListener('click', () => $('howto').classList.toggle('hidden'));
 $('btn-credits').addEventListener('click', () => $('credits').classList.toggle('hidden'));
@@ -942,7 +970,7 @@ $('btn-quit').addEventListener('click', () => {
 $('btn-save').addEventListener('click', () => {
   localStorage.setItem('rob_save', JSON.stringify({
     x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw,
-    hp: player.hp, score: G.score, kills: G.kills, items: G.items
+    hp: player.hp, score: G.score, items: G.items, bag, selBlock, selWeapon
   }));
   toast('Permainan disimpan');
 });

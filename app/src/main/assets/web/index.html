@@ -72,10 +72,10 @@
   <div id="touch" class="hidden">
     <div id="stick"><div id="stick-knob"></div></div>
     <div id="touch-buttons">
-      <button class="tb" id="tb-jump">⤒</button>
+      <button class="tb" id="tb-jump">▲<small>Lompat</small></button>
       <button class="tb big" id="tb-fire">🔫</button>
-      <button class="tb" id="tb-place">＋</button>
-      <button class="tb" id="tb-sprint">»</button>
+      <button class="tb" id="tb-place">＋<small>Balok</small></button>
+      <button class="tb" id="tb-sprint">»<small>Lari</small></button>
     </div>
   </div>
 
@@ -93,7 +93,7 @@
   <div id="start-screen" class="screen hidden">
     <div class="panel wide">
       <h1>ROB <span>Realm of Blocks</span></h1>
-      <p class="tag">Petualangan blok 3D first-person — gerak maju, kumpulkan barang, lawan mob, facecam aktif.</p>
+      <p class="tag">Petualangan blok 3D first-person — gerak maju, lompat, kumpulkan barang, pasang balok, facecam aktif.</p>
       <div class="row">
         <button class="btn primary" id="btn-new">Mulai Baru</button>
         <button class="btn" id="btn-continue">Lanjutkan</button>
@@ -103,9 +103,8 @@
         <button class="btn ghost" id="btn-credits">Kredit Aset</button>
       </div>
       <div id="howto" class="hidden info">
-        <b>Desktop:</b> W A S D gerak (W = maju) · seret mouse melihat sekeliling · pilih slot pedang/busur/beliung lalu klik kiri untuk menyerang/menambang · klik kanan menaruh blok ·
-        Q dash · R pulih HP · V gelombang · G facecam · M rekam · Esc menu.<br/>
-        <b>HP/Android:</b> stik kiri gerak (dorong ke atas = maju) · seret area kanan untuk melihat · pilih ikon di hotbar, tombol 🔫 pakai senjata/beliung · ＋ pasang balok · ketuk apel untuk makan · ⤒ dash · » lari.
+        <b>HP/Android:</b> stik kiri gerak (dorong ke atas = maju) · seret area kanan untuk melihat · tombol ▲ Lompat · 🔫 pakai senjata/beliung · ＋ pasang balok yang dipilih · » lari · ketuk apel di hotbar untuk makan · tekan 🎒 tas untuk ganti senjata/balok/makanan.<br/>
+        <b>Desktop:</b> W A S D gerak · Space lompat · seret mouse melihat · klik kiri pakai senjata/beliung · klik kanan pasang balok · Q dash · R pulih HP · V gelombang · G facecam · M rekam · I tas · Esc menu.
         Facecam: tekan 📷 saat izin kamera diberikan; ⏺ merekam.
       </div>
       <div id="credits" class="hidden info">
@@ -140,7 +139,7 @@
         <div>
           <h3>Barang</h3>
           <div id="inv-grid"></div>
-          <p class="hint">Barang yang diambil otomatis masuk hotbar.</p>
+          <p class="hint">Ketuk item di tas untuk memakai senjata/balok atau makan apel; jumlah stok tampil di sudut ikon.</p>
         </div>
         <div>
           <h3>Status</h3>
@@ -168,7 +167,7 @@
   <div id="death-screen" class="screen hidden">
     <div class="panel">
       <h2 class="red">Kamu tumbang…</h2>
-      <p>Skor <b id="death-score">0</b> · Mob dikalahkan <b id="death-kills">0</b></p>
+      <p>Skor <b id="death-score">0</b> · Barang terkumpul <b id="death-items">0</b></p>
       <div class="row"><button class="btn primary" id="btn-respawn">Bangkit Lagi</button></div>
     </div>
   </div>
