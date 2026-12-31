@@ -412,7 +412,6 @@ function hold(id, down, up) {
 hold('tb-jump', doJump);
 hold('tb-fire', fireAction);
 hold('tb-place', placeBlock);
-hold('tb-sprint', () => player.sprint = true, () => player.sprint = false);
 
 /* ================= Aksi ================= */
 function doJump() {

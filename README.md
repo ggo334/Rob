@@ -54,7 +54,7 @@ Rob/
 | Tas / ganti item | `I` | tombol 🎒 |
 | Pulih HP | `R` | tap ikon R |
 | Gelombang | `V` | tap ikon V |
-| Lari | `Shift` | tombol » |
+| Lari (desktop) | tahan `Shift` | — |
 | Facecam | `G` | tombol 📷 |
 | Rekam webm | `M` | tombol ⏺ |
 | Menu jeda | `Esc` | tombol ☰ |
