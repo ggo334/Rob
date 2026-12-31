@@ -40,38 +40,64 @@ function banner(txt) {
 }
 function show(el, on) { $(el).classList.toggle('hidden', !on); }
 
+/* ================= Pelaporan error (debug di layar) ================= */
+const dbgBox = document.createElement('div');
+dbgBox.id = 'dbg-err';
+dbgBox.style.cssText = 'position:fixed;left:4px;right:4px;bottom:4px;z-index:99999;' +
+  'background:rgba(120,0,0,.92);color:#fff;font:11px monospace;padding:6px;' +
+  'white-space:pre-wrap;display:none;max-height:40%;overflow:auto';
+document.addEventListener('DOMContentLoaded', () => document.body.appendChild(dbgBox));
+function dbg(msg) {
+  dbgBox.style.display = 'block';
+  dbgBox.textContent += msg + '\n';
+}
+window.addEventListener('error', e => dbg('JS: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')));
+window.addEventListener('unhandledrejection', e => dbg('Promise: ' + (e.reason && e.reason.message || e.reason)));
+
 /* ================= Three.js ================= */
 let renderer, scene, camera, raycaster;
-const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-const TEX = {};
-const TEX_FILES = [
-  '00_bone','01_red_item','02_green_figure','03_dark_planks','04_checker_ball',
-  '05_dark_block','06_white_block','07_slime','08_stick','09_tnt',
-  '10_black_block','11_cobweb','13_honey_drip','14_fire','15_arrow_up',
-  '16_mushroom','17_bars_a','18_bars_b','19_pickaxe'
-];
+if (typeof THREE === 'undefined') {
+  dbg('Library 3D gagal dimuat (lib/three.min.js tidak terbaca) — HUD & facecam tetap berjalan.');
+}
+const boxGeo = typeof THREE !== 'undefined' ? new THREE.BoxGeometry(1, 1, 1) : null;
+
 const texLoader = new THREE.TextureLoader();
-texLoader.crossOrigin = ''; /* aset lokal file:///android_asset: tanpa header CORS */
-TEX_FILES.forEach(n => {
-  const t = texLoader.load('textures/' + n + '.jpg', undefined, undefined, () => {});
+texLoader.crossOrigin = null; /* null = TIDAK memakai atribut CORS; wajib untuk aset file:///android_asset */
+function loadTex(texName, onOK) {
+  const url = (window.ROB_TEX && ROB_TEX[texName]) || ('textures/' + texName + '.jpg');
+  const t = texLoader.load(url,
+    () => { if (onOK) onOK(t); },
+    undefined,
+    () => dbg('Tekstur gagal dimuat: ' + texName + ' (memakai warna cadangan)'));
   t.magFilter = THREE.NearestFilter;
   t.minFilter = THREE.NearestFilter;
-  TEX[n] = t;
-});
+  return t;
+}
 
+function makeRenderer() {
+  const common = { canvas, antialias: false, alpha: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false };
+  try { return new THREE.WebGLRenderer(common); }
+  catch (e) { dbg('WebGL2 gagal: ' + e.message + ' — mencoba WebGL1'); }
+  const ctx = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+  if (ctx) return new THREE.WebGLRenderer(Object.assign({}, common, { context: ctx }));
+  throw new Error('WebGL tidak tersedia di WebView perangkat ini');
+}
 function initThree() {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  try { renderer = makeRenderer(); }
+  catch (e) { dbg('Renderer: ' + e.message); return; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x86b4e6);
-  scene.fog = new THREE.Fog(0x86b4e6, 20, 80);
+  scene.fog = new THREE.Fog(0x86b4e6, 24, 90);
+  renderer.setClearColor(0x86b4e6, 1);
   camera = new THREE.PerspectiveCamera(74, 1, 0.1, 240);
   camera.rotation.order = 'YXZ';
   raycaster = new THREE.Raycaster();
 
-  const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a6b3a, 0.95);
+  const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a6b3a, 1.25);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2cc, 1.15);
+  const sun = new THREE.DirectionalLight(0xfff2cc, 1.8);
   sun.position.set(35, 60, 25);
   scene.add(sun);
 
@@ -111,8 +137,9 @@ function groundH(x, z) {
 }
 const key = (x, z) => x + ',' + z;
 
-function makePool(name, texName, cap) {
-  const mat = new THREE.MeshLambertMaterial({ map: TEX[texName] });
+function makePool(name, texName, fallbackHex, cap) {
+  const mat = new THREE.MeshLambertMaterial({ color: fallbackHex });
+  loadTex(texName, t => { mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; });
   const mesh = new THREE.InstancedMesh(boxGeo, mat, cap);
   mesh.frustumCulled = false;
   mesh.count = cap;
@@ -149,9 +176,9 @@ function hideBlock(pool, id) {
 }
 
 function buildTerrain() {
-  makePool('top', '07_slime', 1800);
-  makePool('dirt', '03_dark_planks', 5000);
-  makePool('stone', '11_cobweb', 14000);
+  makePool('top', '07_slime', 0x57a83c, 1800);
+  makePool('dirt', '03_dark_planks', 0x8a5a33, 5000);
+  makePool('stone', '11_cobweb', 0x9099a4, 14000);
   for (let z = -HALF; z < HALF; z++) {
     for (let x = -HALF; x < HALF; x++) {
       const h = groundH(x, z);
@@ -192,7 +219,16 @@ const player = {
   dashCd: 0, healCd: 0, shockCd: 0, dashT: 0, sprint: false, walkPhase: 0
 };
 function respawn() {
-  player.pos.set(0, surfaceY(0, 0) + 0.05, 0);
+  /* cari kolom terendah di sekitar titik awal agar tidak muncul di dalam bukit */
+  let bx = 0, bz = 0, best = Infinity;
+  for (let r = 0; r <= 8; r += 2) {
+    for (let a = 0; a < 24; a++) {
+      const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
+      const h = surfaceY(x, z);
+      if (h < best) { best = h; bx = x; bz = z; }
+    }
+  }
+  player.pos.set(bx, surfaceY(bx, bz) + 0.05, bz);
   player.vel.set(0, 0, 0);
   player.yaw = Math.PI * 0.25; player.pitch = 0;
   player.hp = player.maxhp; player.invuln = 1;
@@ -360,28 +396,31 @@ function placeBlock() {
 
 /* ================= Mob & barang ================= */
 let enemies = [], pickups = [], floaters = [];
-function makeSprite(texName, scale) {
-  const mat = new THREE.SpriteMaterial({ map: TEX[texName], transparent: true, depthWrite: false });
+function makeSprite(texName, scale, fallbackHex) {
+  const mat = new THREE.SpriteMaterial({ color: fallbackHex, transparent: true, depthWrite: false });
+  loadTex(texName, t => { mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; });
   const s = new THREE.Sprite(mat);
   s.scale.set(scale, scale, 1);
   return s;
 }
 function spawnEntities() {
-  const eTex = ['01_red_item', '14_fire', '07_slime'];
+  const eTex = [['01_red_item', 0xd84a3a], ['14_fire', 0xff8a2a], ['07_slime', 0x57c04a]];
   for (let i = 0; i < 10; i++) {
-    const s = makeSprite(eTex[i % eTex.length], 1.3);
+    const [tn, col] = eTex[i % eTex.length];
+    const s = makeSprite(tn, 1.3, col);
     const x = (hash(i, 11) - 0.5) * 30, z = (hash(i, 12) - 0.5) * 30;
     s.position.set(x, surfaceY(x, z) + 0.7, z);
     scene.add(s);
     enemies.push({ obj: s, hp: 30, speed: 1.1 + hash(i, 13), hit: 0, dead: false, name: 'Mob' });
   }
-  const pTex = [['16_mushroom', 'Jamur'], ['00_bone', 'Tulang'], ['19_pickaxe', 'Beliung'], ['08_stick', 'Tongkat'], ['15_arrow_up', 'Panah'], ['09_tnt', 'TNT']];
+  const pTex = [['16_mushroom', 'Jamur', 0xd84a4a], ['00_bone', 'Tulang', 0xe8e4d8], ['19_pickaxe', 'Beliung', 0x4aa3a0], ['08_stick', 'Tongkat', 0xa8763a], ['15_arrow_up', 'Panah', 0x4a90e0], ['09_tnt', 'TNT', 0xd83a3a]];
   for (let i = 0; i < 22; i++) {
-    const s = makeSprite(pTex[i % pTex.length][0], 0.8);
+    const [tn, label, col] = pTex[i % pTex.length];
+    const s = makeSprite(tn, 0.8, col);
     const x = (hash(i, 21) - 0.5) * 36, z = (hash(i, 22) - 0.5) * 36;
     s.position.set(x, surfaceY(x, z) + 0.45, z);
     scene.add(s);
-    pickups.push({ obj: s, name: pTex[i % pTex.length][1], taken: false, bob: hash(i, 23) * 6.28 });
+    pickups.push({ obj: s, name: label, taken: false, bob: hash(i, 23) * 6.28 });
   }
 }
 function damageEnemy(en, dmg) {
@@ -727,11 +766,14 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (!renderer) return;
-  if (G.running && !G.dead) update(dt);
-  renderer.render(scene, camera);
+  if (renderer && G.running && !G.dead) {
+    try { update(dt); } catch (e) { dbg('Update: ' + e.message); }
+  }
+  if (renderer && scene && camera) {
+    try { renderer.render(scene, camera); } catch (e) {}
+  }
 }
-initThree();
+try { initThree(); } catch (e) { dbg('Init: ' + e.message); }
 requestAnimationFrame(frame);
 
 })();

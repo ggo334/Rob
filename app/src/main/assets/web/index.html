@@ -93,7 +93,7 @@
   <div id="start-screen" class="screen hidden">
     <div class="panel wide">
       <h1>ROB <span>Realm of Blocks</span></h1>
-      <p class="tag">Petualangan blok 2D — gerak maju, kumpulkan barang, lawan mob, facecam aktif.</p>
+      <p class="tag">Petualangan blok 3D first-person — gerak maju, kumpulkan barang, lawan mob, facecam aktif.</p>
       <div class="row">
         <button class="btn primary" id="btn-new">Mulai Baru</button>
         <button class="btn" id="btn-continue">Lanjutkan</button>
@@ -103,9 +103,9 @@
         <button class="btn ghost" id="btn-credits">Kredit Aset</button>
       </div>
       <div id="howto" class="hidden info">
-        <b>Desktop:</b> W A S D gerak (W = maju) · mouse tidak dipakai di mode 2D ini · klik kiri / tombol 🔫 menyerang ·
+        <b>Desktop:</b> W A S D gerak (W = maju) · seret mouse melihat sekeliling · klik kiri menambang blok · klik kanan menaruh blok ·
         Q dash · R pulih HP · V gelombang · G facecam · M rekam · Esc menu.<br/>
-        <b>HP/Android:</b> stik kiri gerak (dorong ke atas = maju) · tombol 🔫 serang · ⤒ dash · » lari.
+        <b>HP/Android:</b> stik kiri gerak (dorong ke atas = maju) · seret area kanan untuk melihat · tombol 🔫 menambang · ＋ menaruh · ⤒ dash · » lari.
         Facecam: tekan 📷 saat izin kamera diberikan; ⏺ merekam.
       </div>
       <div id="credits" class="hidden info">
@@ -173,6 +173,7 @@
     </div>
   </div>
 </div>
+<script src="lib/textures-data.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="game.js"></script>
 </body>
